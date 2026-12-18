@@ -9,6 +9,7 @@ import { OfertaModulo } from '../../modules/oferta/OfertaModulo'
 import { MatriculasModulo } from '../../modules/matriculas/MatriculasModulo'
 import { AsignacionesModulo } from '../../modules/asignaciones/AsignacionesModulo'
 import { AsistenciaModulo } from '../../modules/asistencia/AsistenciaModulo'
+import { DocumentosModulo } from '../../modules/documentos/DocumentosModulo'
 import { erp } from '../../shared/api/erp'
 
 type Resumen = { anio: number | null; personas: number; borradores: number; vigentes: number;
@@ -34,7 +35,7 @@ function Inicio({ sesion }: { sesion: Sesion }) {
         <span className="numero">0{indice + 1} / MÓDULO</span>
         <strong>{modulo.nombre}</strong>
         <span>{modulo.resumen}</span>
-        <small>{['personas','oferta','matriculas','asignaciones','asistencia'].includes(modulo.ruta) ? 'ABRIR MÓDULO' : 'EN DESARROLLO'} <span aria-hidden="true">→</span></small>
+        <small>{['personas','oferta','matriculas','asignaciones','asistencia','documentos'].includes(modulo.ruta) ? 'ABRIR MÓDULO' : 'EN DESARROLLO'} <span aria-hidden="true">→</span></small>
       </Link>)}
     </div>
   </div>
@@ -67,7 +68,8 @@ export default function App() {
       <Route path="matriculas/*" element={<MatriculasModulo sesion={sesion} />} />
       <Route path="asignaciones/*" element={<AsignacionesModulo sesion={sesion} />} />
       <Route path="asistencia/*" element={<AsistenciaModulo sesion={sesion} />} />
-      {modulos.filter(modulo => !['personas','oferta','matriculas','asignaciones','asistencia'].includes(modulo.ruta)).map(modulo => <Route key={modulo.ruta} path={modulo.ruta}
+      <Route path="documentos" element={<DocumentosModulo sesion={sesion} />} />
+      {modulos.filter(modulo => !['personas','oferta','matriculas','asignaciones','asistencia','documentos'].includes(modulo.ruta)).map(modulo => <Route key={modulo.ruta} path={modulo.ruta}
         element={<EstadoPendiente modulo={modulo} />} />)}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Route>

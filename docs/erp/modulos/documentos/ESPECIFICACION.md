@@ -2,23 +2,23 @@
 
 ## 1. Requisitos funcionales
 
-Pendiente de aprobación institucional. No se heredan automáticamente requisitos del ERP anterior.
+El propietario autorizó el incremento 1 según la memoria de coordinación v1.10 y el encargo del 18/12/2026. Dirección y Coordinación pueden cargar hasta 50 PDF por lote, iniciar el diagnóstico y consultar los resultados del lote propio. Mientras se recibe o procesa un lote, se rechaza el inicio de otro. El módulo identifica datos SIAGIE disponibles, faltantes, conflictos, duplicados y zonas de firma candidatas, con estados independientes por archivo.
 
 ## 2. Requisitos no funcionales
 
-Pendiente de definición específica. Se aplican las [políticas transversales](../../POLITICAS_TRANSVERSALES.md).
+Se aplican las [políticas transversales](../../POLITICAS_TRANSVERSALES.md). Originales privados, SHA-256, progreso persistente, reanudación de trabajos y acceso autenticado sin cachear diagnósticos. La recepción preserva los ceros iniciales y no incluye IA externa ni OCR.
 
 ## 3. Reglas institucionales
 
-Pendientes de validación. No hay reglas de negocio implementadas en este módulo.
+El diagnóstico no confirma identidades, modifica expedientes, incorpora matrículas, activa cuentas ni concede acceso a Aula. El tutor encontrado por nombre queda como candidato para revisión. Las zonas de firma son propuestas geométricas que todavía no autorizan el estampado de imágenes.
 
 ## 4. Actores y casos de uso
 
-Pendientes de definición y autorización por caso de uso.
+Dirección o Coordinación recibe un lote, valida la recepción, inicia el diagnóstico y revisa el resumen y cada archivo. Las consultas a Personas, Matrículas y Oferta son de solo lectura.
 
 ## 5. Criterios de aceptación
 
-Pendientes de los requisitos aprobados.
+Comprobar límite de lote, bloqueo concurrente, recuperación, exactitud de campos y páginas, fallos independientes, permisos y ausencia de efectos académicos. El propietario aprobó la maqueta y ERP Web muestra progreso, resultados individuales y resumen, recuperando el lote activo al entrar.
 
 ## 6. Diseño técnico
 
@@ -26,7 +26,7 @@ El estado de componentes y contratos se encuentra en [ARQUITECTURA.md](ARQUITECT
 
 ## 7. Integraciones funcionales
 
-Los módulos propietarios podrán referenciar documentos mediante contratos aún no definidos; no se presupone almacenamiento. No hay contratos de negocio publicados; ver [ARQUITECTURA.md](ARQUITECTURA.md).
+El contrato ERP del diagnóstico está en [Arquitectura](ARQUITECTURA.md). MODULA rev. 532 conserva RF-DOC-001, RF-DOC-002 y CU-DOC-01 para adjuntos y consulta institucional. El [paquete CLARO](MODULA_CLARO_SIAGIE_INCREMENTO_1.json) propone un requisito y caso nuevos con códigos provisionales. Falta cotejar la revisión vigente en la instancia, validar la vista previa y confirmar la importación. La especificación formal aún no se modificó.
 
 ## 8. Decisiones pendientes
 

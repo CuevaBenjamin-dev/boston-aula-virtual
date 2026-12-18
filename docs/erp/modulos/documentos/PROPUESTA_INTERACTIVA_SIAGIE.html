@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boston ERP · Diagnóstico SIAGIE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f7;color:#112b48;font:15px system-ui,sans-serif}
+header{background:#102847;color:white;padding:18px max(20px,calc((100% - 1080px)/2))}
+header strong{white-space:nowrap}main{margin:28px auto;max-width:1120px;padding:0 20px}
+h1{font-size:28px;margin:0 0 8px}h2{font-size:17px;margin:0 0 10px}p{margin:8px 0}
+.card{border:1px solid #b9cade;background:white;padding:20px;margin-top:18px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+button{padding:9px 14px;border:1px solid #1d547f;background:#1d547f;color:white;border-radius:4px;cursor:pointer}
+button.secondary{background:#ecf3f8;color:#112b48}button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #29839c;outline-offset:2px}
+.tabla{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;text-align:left;border-bottom:1px solid #dce6ef}
+progress{width:min(100%,280px)}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+dt{color:#3d5e83;font-size:13px}dd{margin:3px 0;font-weight:650}
+.nota{color:#3d5e83}.advertencia{background:#fff6e3;padding:10px;border-left:4px solid #a57220}
+</style>
+</head>
+<body>
+<header><strong>Boston Bilingual School / ERP</strong></header>
+<main>
+<h1>Documentos</h1>
+<p class="nota">Maqueta de revisión. Usa solo datos ficticios y no se conecta al ERP.</p>
+<section class="card">
+<h2>Diagnóstico de libretas SIAGIE</h2>
+<p>Recibe hasta 50 PDF por lote. El diagnóstico comprueba datos, coincidencias institucionales y zonas de firma.</p>
+<div class="actions"><button id="demostrar">Cargar lote de ejemplo</button><button id="reiniciar" class="secondary" hidden>Volver a empezar</button></div>
+</section>
+<section class="card" id="resultado" hidden>
+<h2>Progreso del lote</h2>
+<progress id="progreso" value="0" max="4" aria-label="Progreso del lote"></progress>
+<p id="resumen" role="status"></p>
+<div class="tabla"><table><thead><tr><th>Documento</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="filas"></tbody></table></div>
+</section>
+<section class="card" id="detalle" hidden>
+<h2 id="titulo"></h2>
+<div id="datos"></div>
+</section>
+</main>
+<script>
+const ejemplos = [
+  {estado:'Requiere revisión', mot:'Docente candidato por nombre. Se debe verificar su identidad.', doc:'Primaria · 1.º A', paginas:'4 páginas', firma:'Página 4 · dos zonas candidatas'},
+  {estado:'Requiere revisión', mot:'La zona de firma tiene poco espacio disponible.', doc:'Primaria · 2.º A', paginas:'6 páginas', firma:'Página 6 · espacio limitado'},
+  {estado:'Duplicado', mot:'El contenido coincide con otro original ya diagnosticado.'},
+  {estado:'Archivo rechazado', mot:'El archivo no se pudo leer como PDF.'},
+];
+const $ = id => document.getElementById(id);
+const crear = (tipo, texto) => { const el=document.createElement(tipo); el.textContent=texto; return el; };
+let terminados=0;
+function pintar(){
+  $('filas').replaceChildren();
+  ejemplos.forEach((ejemplo,i)=>{
+    const fila=document.createElement('tr');
+    fila.append(crear('th','PDF '+(i+1)),crear('td',i<terminados?ejemplo.estado:i===terminados?'Procesando':'En espera'));
+    const celda=document.createElement('td');
+    if(i<terminados){
+      const boton=crear('button','Ver diagnóstico');
+      boton.className='secondary';
+      boton.setAttribute('aria-label','Ver diagnóstico del PDF '+(i+1));
+      boton.onclick=()=>ver(i);
+      celda.append(boton);
+    }
+    fila.append(celda);
+    $('filas').append(fila);
+  });
+  $('progreso').value=terminados;
+  $('resumen').textContent=terminados===4?'4 de 4 revisados · 2 requieren revisión · 1 duplicado · 1 rechazado':terminados+' de 4 revisados';
+}
+function ver(i){
+  const e=ejemplos[i];
+  $('titulo').textContent='Diagnóstico del PDF '+(i+1)+' · '+e.estado;
+  const p=crear('p',e.mot); p.className='advertencia';
+  $('datos').replaceChildren(p);
+  if(e.doc){
+    const campos=document.createElement('dl');
+    for(const [etiqueta,valor] of [['Año','2026'],['Sección',e.doc],['Páginas',e.paginas],['Ubicación de firmas',e.firma]]){
+      const campo=document.createElement('div');campo.append(crear('dt',etiqueta),crear('dd',valor));campos.append(campo);
+    }
+    $('datos').append(campos,crear('p','Estudiante, docente, sección y matrícula se muestran como coincidencia, faltante o conflicto.'));
+  }
+  $('detalle').hidden=false;
+  $('titulo').tabIndex=-1;
+  $('titulo').focus();
+}
+$('demostrar').onclick=()=>{
+  terminados=0;
+  $('demostrar').disabled=true;
+  $('reiniciar').hidden=true;
+  $('resultado').hidden=false;
+  $('detalle').hidden=true;
+  pintar();
+  const reloj=setInterval(()=>{
+    terminados++;
+    pintar();
+    if(terminados===4){clearInterval(reloj);$('reiniciar').hidden=false;}
+  },550);
+};
+$('reiniciar').onclick=()=>{
+  $('resultado').hidden=true;
+  $('detalle').hidden=true;
+  $('reiniciar').hidden=true;
+  $('demostrar').disabled=false;
+  $('demostrar').focus();
+};
+</script>
+</body>
+</html>

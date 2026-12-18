@@ -1,0 +1,135 @@
+{
+  "kind": "modula.claro.functional_update",
+  "schema_version": "1.0",
+  "package_id": "bbs-erp-documentos-siagie-incremento-1-20261218",
+  "generated_at": "2026-12-18",
+  "package_status": "business_decisions_confirmed_specifications_pending_validation",
+  "purpose": "Añadir el diagnóstico SIAGIE a Documentos. Conservar los requisitos y casos existentes.",
+  "authoring_method": "CLARO 1.1. Reconciliar contra una exportación vigente y validar la vista previa antes de aplicar.",
+  "source_references": [
+    {
+      "type": "project_export",
+      "label": "Sistema BBS — ERP, revisión 532 (última exportación local revisada)"
+    },
+    {
+      "type": "owner_decision",
+      "label": "Aprobación visual y cierre de incremento 1, 18/12/2026"
+    }
+  ],
+  "target_project": {
+    "source_system_id": "sistema-bbs-erp",
+    "name": "Sistema BBS — ERP",
+    "project_id_hint": "97207453-d21c-4f70-9a08-326269b1f2ef",
+    "action": "update_existing_only",
+    "confirm_target_with_user": true,
+    "module_names": [
+      "Documentos"
+    ]
+  },
+  "import_policy": {
+    "validate_before_preview": true,
+    "dry_run_preview_required": true,
+    "user_confirmation_required": true,
+    "apply_atomically": true,
+    "match_requirements_by": "stable_code_and_project_identity",
+    "no_automatic_approval_of_new_specifications": true,
+    "reimport_idempotent": true,
+    "on_conflict": "block_or_request_explicit_resolution",
+    "backup_before_apply": true,
+    "current_specification": "review_each_draft_specification",
+    "preserve_only_technical_history": "no_silent_loss_of_approved_business_or_academic_data",
+    "do_not_modify_other_projects_automatically": true,
+    "cross_project_handling": "no_external_updates"
+  },
+  "approved_business_decisions": [
+    {
+      "decision_id": "BBS-CLARO-20261218-DOC-001",
+      "status": "approved",
+      "theme": "Recepción y diagnóstico SIAGIE",
+      "statement": "Dirección y Coordinación reciben un lote privado de hasta 50 PDF, consultan el progreso y los datos, coincidencias y zonas detectadas en el diagnóstico del lote propio. La conciliación es de solo lectura.",
+      "impacted_modules": [
+        "Documentos"
+      ],
+      "supersedes_active_policy_refs": [],
+      "implementation_attention": "Incremento 1. Sin altas institucionales, firma ni publicación."
+    }
+  ],
+  "project_updates": {
+    "module_boundary_updates": [],
+    "requirements_to_replace": [],
+    "functional_policy_overrides": [],
+    "requirements_to_create": [
+      {
+        "operation": "create",
+        "code": "RF-DOC-SIAGIE-001",
+        "type": "functional",
+        "title": "Recibir y diagnosticar un lote privado de libretas SIAGIE",
+        "description": "Recibir hasta 50 PDF, extraer campos SIAGIE y diagnosticar coincidencias, faltantes, conflictos, duplicados y zonas de firma. Mostrar estados por archivo y recuperar el progreso del lote activo.",
+        "scope_kind": "module",
+        "module_names": [
+          "Documentos"
+        ],
+        "priority": "high",
+        "acceptance": [
+          "El archivo 51 o un segundo lote activo se rechazan.",
+          "Dirección y Coordinación consultan sus lotes y no los de otra cuenta.",
+          "Un archivo defectuoso no impide diagnosticar los demás.",
+          "La recarga recupera el lote activo. Ningún diagnóstico modifica registros institucionales."
+        ],
+        "exceptions": [],
+        "rationale": "Alcance autorizado y pantalla aprobada por el responsable funcional.",
+        "source_decision_ids": [
+          "BBS-CLARO-20261218-DOC-001"
+        ],
+        "specification_status": "draft_for_review",
+        "needs_user_validation": true,
+        "related_requirement_codes": [
+          "RF-DOC-001",
+          "RF-DOC-002"
+        ]
+      }
+    ],
+    "use_cases_to_replace_or_create": [
+      {
+        "operation": "create",
+        "code": "CU-DOC-SIAGIE-01",
+        "name": "Cargar y revisar el diagnóstico de un lote SIAGIE",
+        "objective": "Revisar los campos extraídos y las zonas detectadas sin modificar expedientes.",
+        "primary_actor_name": "Coordinación Académica",
+        "coordinator_module_name": "Documentos",
+        "participating_module_names": [
+          "Documentos"
+        ],
+        "main_flow_proposed": [
+          "Seleccionar los PDF.",
+          "Cargar e iniciar el diagnóstico.",
+          "Consultar el progreso y el resultado de cada archivo."
+        ],
+        "alternatives_proposed": [
+          "Dirección ejecuta el mismo flujo con su sesión.",
+          "Recuperar el lote después de recargar."
+        ],
+        "exceptions_proposed": [
+          "Mostrar los rechazos individuales y las zonas que requieren revisión."
+        ],
+        "acceptance": [
+          "Un lote mixto finaliza con el resultado de cada archivo.",
+          "El diagnóstico permanece privado y no genera escrituras institucionales."
+        ],
+        "requirement_codes": [
+          "RF-DOC-SIAGIE-001"
+        ],
+        "source_decision_ids": [
+          "BBS-CLARO-20261218-DOC-001"
+        ],
+        "specification_status": "draft_for_review",
+        "needs_user_validation": true
+      }
+    ]
+  },
+  "external_system_impacts_not_direct_erp_modules": [],
+  "pending_decisions_and_risks": [],
+  "acceptance_scenarios": [],
+  "not_an_implementation_package": true,
+  "compatibility_notice": "Pendiente de comprobar contra la revisión vigente en MODULA, ejecutar vista previa y confirmar la aplicación. Este archivo no acredita la importación."
+}

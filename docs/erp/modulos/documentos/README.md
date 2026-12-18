@@ -1,15 +1,11 @@
-# Documentos — índice del módulo
+# Documentos · ERP
 
-Custodia y acceso a documentos institucionales del ERP, aún sin catálogo ni flujo aprobado. No modifica Personas, Matrículas u Oferta. **Estado:** las cinco verificaciones están Pendiente; solo existe estructura de paquetes.
+El incremento 1 recibe libretas SIAGIE y diagnostica identidad, matrícula, sección y zonas de firma. Está disponible en el ERP local, en Documentos. La pantalla integra la [maqueta aprobada](PROPUESTA_INTERACTIVA_SIAGIE.html) con los componentes existentes del ERP.
 
-**Dependencias a evaluar:** Los módulos propietarios podrán referenciar documentos mediante contratos aún no definidos; no se presupone almacenamiento. No hay dependencias funcionales implementadas entre módulos; `plataforma` solo aporta soporte técnico.
-
-| Necesidad | Documento |
+| Consulta | Referencia |
 |---|---|
-| Alcance, reglas y decisiones | [Especificación](ESPECIFICACION.md) |
-| Componentes y contratos propuestos | [Arquitectura](ARQUITECTURA.md) |
-| Diseño de datos y vacíos | [Modelo de datos](MODELO_DATOS.md) |
-| Cobertura y evidencia | [Pruebas](PRUEBAS.md) |
-| Cinco verificaciones | [Estado](ESTADO.md) |
-
-Código preparado: [backend](../../../../apps/erp/api/src/main/java/pe/boston/erp/documentos/package-info.java), [ERP Web](../../../../apps/erp/web/src/modules/documentos/.gitkeep), [pruebas](../../../../apps/erp/api/src/test/java/pe/boston/erp/documentos/.gitkeep). Para nueva implementación: `cd apps/erp/api; mvn test` y `cd apps/erp/web; npm run build`, según código afectado. Abrir el [índice de ingeniería](../../ingenieria/README.md) y solo los estándares relevantes.
+| Reglas, autorizaciones y trazabilidad MODULA | [Especificación](ESPECIFICACION.md) |
+| API, procesamiento y seguridad | [Arquitectura](ARQUITECTURA.md) |
+| Datos y estados | [Modelo de datos](MODELO_DATOS.md) |
+| Resultados y pendientes | [Pruebas](PRUEBAS.md) · [Estado](ESTADO.md) |
+| Decisiones de continuidad | [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md) |

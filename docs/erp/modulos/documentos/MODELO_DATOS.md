@@ -1,5 +1,10 @@
-# Modelo de datos — Documentos
+# Modelo de datos · Documentos
 
-**Estado: sin modelo conceptual/lógico/físico aprobado ni tablas de negocio.** Determinar metadatos, relación con propietarios, unicidad, historial y soporte físico solo tras política; no existen tablas de negocio.
+[ERP V13](../../../../apps/erp/api/src/main/resources/db/migration/V13__diagnostico_libretas_siagie.sql) añade dos tablas de recepción. No transforma los expedientes existentes.
 
-Antes de SQL, documentar entidades y cardinalidades, propietario de cada dato, identificadores, vigencias e invariantes; después claves, restricciones, índices, migración Flyway nueva, concurrencia y consultas. Aplicar [estándar PostgreSQL](../../ingenieria/ESTANDAR_POSTGRESQL.md) de forma proporcional. No modificar [V1 de plataforma](../../../../apps/erp/api/src/main/resources/db/migration/V1__infraestructura_sesiones.sql) ni [V2 de Personas](../../../../apps/erp/api/src/main/resources/db/migration/V2__personas.sql) para introducir este módulo.
+- `doc_lotes_siagie` guarda operador, fechas, cantidad y estado. Un índice parcial global admite solo una recepción o diagnóstico activo.
+- `doc_archivos_siagie` usa lote y posición como clave. Guarda estado, bytes, SHA-256, huella documental, diagnóstico JSON, turno e intentos. El diagnóstico permite distinguir texto extraído, referencias ERP, coincidencias y geometría con una versión de formato. Los códigos del origen siguen siendo texto. Las referencias candidatas no son relaciones institucionales confirmadas.
+- El bucket privado `erp-documentos-privados` conserva el original aceptado bajo su hash. El mismo binario usa la misma clave. Una huella documental coincidente con hash distinto señala una posible emisión o corrección para revisión.
+- Los estados terminales de un archivo son diagnosticado, requiere revisión, duplicado o error. El lote termina al resolverse todas las posiciones. Que termine no autoriza el alta de registros, el uso de firmas ni la publicación.
+
+La migración no crea tablas del expediente final, tutorías, patrones aprendidos o permisos estudiantiles. La política de retención debe definirse antes de poner el almacén en producción.
