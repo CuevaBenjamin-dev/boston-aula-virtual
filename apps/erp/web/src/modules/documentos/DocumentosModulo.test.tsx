@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { DocumentosModulo } from './DocumentosModulo'
 import type { Sesion } from '../../shared/api/sesion'
 
-const sesion: Sesion = { autenticado: true, usuario: 'ensayo', rol: 'COORDINACION' }
+const sesion: Sesion = { autenticado: true, usuario: 'ensayo', rol: 'COORDINACION', csrf: 'ensayo' }
 const base = '/api/erp/v1/documentos/siagie/lotes'
 const lote = { id: 'ensayo', estado: 'RECIBIENDO', cantidad: 2, terminados: 0,
   archivos: [{ posicion: 1, estado: 'PENDIENTE' }, { posicion: 2, estado: 'ESPERANDO' }] }
@@ -28,6 +28,8 @@ it('recupera la recepción, envía solo la posición pendiente y muestra el diag
   ] }
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     if (url === base + '/activo') return json(lote)
+    if (url === base + '/configuracion-incorporacion') return json({ habilitado: true })
+    if (url === base + '/ensayo/incorporaciones') return json([])
     if (url === base && init.method === 'GET') return json([])
     if (url === base + '/ensayo/archivos/2' && init.method === 'PUT') {
       recibido = true
@@ -59,4 +61,35 @@ it('recupera la recepción, envía solo la posición pendiente y muestra el diag
   expect(screen.getByText('No encontrado')).toBeTruthy()
   expect(screen.getByText(/Página 2 de 3 · Espacio limitado/)).toBeTruthy()
   expect(fetchMock.mock.calls.filter(([, opts]) => opts.method === 'PUT')).toHaveLength(1)
+})
+
+it('solicita confirmación y recupera la incorporación histórica y su estado de cuenta', async () => {
+  document.cookie = 'XSRF-TOKEN=ensayo'
+  const confirmacion = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  vi.stubGlobal('confirm', confirmacion)
+  const final = { ...lote, estado: 'TERMINADO', terminados: 2, archivos: [
+    { posicion: 1, estado: 'DIAGNOSTICADO', diagnostico: {
+      pdf: { datos: { anio: 2026 }, paginas: 1, tutor: [], direccion: [] },
+    } },
+  ] }
+  const resultado = { posicion: 1, estado: 'INCORPORADO', cuentaEstudiante: 'CONFIRMADA' }
+  let incorporado = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url === base + '/activo') return json(final)
+    if (url === base) return json([])
+    if (url === base + '/configuracion-incorporacion') return json({ habilitado: true })
+    if (url === base + '/ensayo/incorporaciones') return json(incorporado ? [resultado] : [])
+    if (url === base + '/ensayo/incorporar' && init.method === 'POST') {
+      incorporado = true
+      return json([resultado])
+    }
+    throw new Error('Solicitud inesperada')
+  }))
+  render(<DocumentosModulo sesion={sesion} />)
+  const boton = await screen.findByRole('button', { name: 'Confirmar incorporación del lote' })
+  fireEvent.click(boton)
+  expect(incorporado).toBe(false)
+  fireEvent.click(boton)
+  await screen.findByText('Incorporado al historial 2026')
+  expect(screen.getByText('Cuenta de estudiante · Confirmada por Identidad')).toBeTruthy()
 })

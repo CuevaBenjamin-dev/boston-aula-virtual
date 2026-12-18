@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import pe.boston.erp.oferta.OfertaConsulta;
 import pe.boston.erp.personas.PersonasParaMatriculas;
 import pe.boston.erp.plataforma.AccesoErp;
+import pe.boston.erp.plataforma.MatriculaAnualLock;
 import pe.boston.erp.plataforma.BusquedaTexto;
 
 @RestController
@@ -169,6 +170,7 @@ public class MatriculasController {
     if (seccion==null) throw new IllegalArgumentException("La sección no existe en Oferta académica");
     UUID persona=m.personaId()!=null?m.personaId():texto(d,"personaId")!=null
       ?uuid(texto(d,"personaId")):registrarEstudiante(id,auth).personaId();
+    MatriculaAnualLock.adquirir(jdbc,persona,seccion.anio());
     validarMatriculaAnualExistente(persona,seccion.anio());
     if (!personas.esEstudianteActivo(persona,auth) || !personas.tieneIdentificacionValida(persona,auth))
       throw new IllegalArgumentException("La persona requiere condición Estudiante e identificación vigente");

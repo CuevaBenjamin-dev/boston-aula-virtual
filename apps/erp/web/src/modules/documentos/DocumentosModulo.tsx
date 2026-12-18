@@ -23,6 +23,19 @@ type Diagnostico = {
 type Archivo = { posicion: number; estado: string; diagnostico: Diagnostico | null }
 type Resumen = { id: string; cantidad: number; estado: string; creadoEn: string }
 type Lote = Omit<Resumen, 'creadoEn'> & { terminados: number; archivos: Archivo[] }
+type Configuracion = { habilitado: boolean }
+type Incorporacion = {
+  posicion: number; estado: 'INCORPORADO' | 'REVISION'; motivo: string | null
+  cuentaEstudiante: string | null; cuentaTutor: string | null
+}
+
+const estadoCuenta: Record<string, string> = {
+  PENDIENTE_NO_CONECTADO: 'Pendiente en Identidad', PROCESANDO: 'En proceso',
+  CONFIRMADA: 'Confirmada por Identidad', ERROR: 'Pendiente de reintento',
+  INTERVENCION: 'Requiere revisión en Identidad',
+}
+const esCandidato = (a: Archivo) => ['REVISION', 'DIAGNOSTICADO'].includes(a.estado)
+  && Number(a.diagnostico?.pdf?.datos.anio) === 2026
 
 const estados: Record<string, string> = {
   RECIBIENDO: 'Recibiendo archivos', PROCESANDO: 'Procesando', TERMINADO: 'Terminado', VENCIDO: 'Vencido',
@@ -116,6 +129,10 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
   const [ocupado, setOcupado] = useState(false)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
+  const [configuracion, setConfiguracion] = useState<Configuracion>()
+  const [incorporaciones, setIncorporaciones] = useState<Incorporacion[]>([])
+  const [respuesta, setRespuesta] = useState<Incorporacion[]>([])
+  const [aceptarTutor, setAceptarTutor] = useState(false)
   const pendientes = lote?.archivos.filter(a => a.estado === 'ESPERANDO') ?? []
   const loteId = lote?.id
   const estadoLote = lote?.estado
@@ -128,13 +145,14 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
     let vigente = true
     async function restaurar() {
       try {
-        const [activo, lista] = await Promise.all([
+        const [activo, lista, config] = await Promise.all([
           erp<Lote | undefined>(ruta + '/activo', sesion),
           erp<Resumen[]>(ruta, sesion),
+          erp<Configuracion>(ruta + '/configuracion-incorporacion', sesion),
         ])
         const id = lista[0]?.id
         const actual = activo ?? (id ? await erp<Lote>(ruta + '/' + id, sesion) : undefined)
-        if (vigente) { setLote(actual); setRecientes(lista) }
+        if (vigente) { setLote(actual); setRecientes(lista); setConfiguracion(config) }
       } catch (e) {
         if (vigente) setError(String(e))
       } finally {
@@ -144,6 +162,57 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
     void restaurar()
     return () => { vigente = false }
   }, [sesion])
+
+  useEffect(() => {
+    setIncorporaciones([])
+    setRespuesta([])
+    if (!loteId || estadoLote !== 'TERMINADO') return
+    let vigente = true
+    erp<Incorporacion[]>(ruta + '/' + loteId + '/incorporaciones', sesion)
+      .then(filas => { if (vigente) setIncorporaciones(filas) })
+      .catch(e => { if (vigente) setError(String(e)) })
+    return () => { vigente = false }
+  }, [loteId, estadoLote, sesion])
+
+  async function cambiarConfiguracion() {
+    if (!configuracion || ocupado) return
+    const habilitado = !configuracion.habilitado
+    if (!window.confirm(habilitado ? '¿Habilitar la incorporación excepcional 2026?' : '¿Deshabilitar nuevas incorporaciones 2026?')) return
+    setOcupado(true)
+    setError('')
+    try {
+      setConfiguracion(await erp<Configuracion>(ruta + '/configuracion-incorporacion', sesion, 'PUT', { habilitado }))
+    } catch (e) { setError(String(e)) }
+    finally { setOcupado(false) }
+  }
+
+  async function incorporar(posicion?: number) {
+    if (!loteId || !configuracion?.habilitado || ocupado) return
+    const mensaje = posicion === undefined ? 'los diagnósticos elegibles del lote' : 'el PDF ' + posicion
+    if (!window.confirm('¿Confirmas la incorporación histórica 2026 de ' + mensaje + '?')) return
+    setOcupado(true)
+    setError('')
+    const base = ruta + '/' + loteId
+    try {
+      const url = posicion === undefined ? base + '/incorporar' : base + '/archivos/' + posicion + '/incorporar'
+      setRespuesta(await erp<Incorporacion[]>(url, sesion, 'POST', posicion === undefined ? undefined : { aceptarTutor }))
+      setIncorporaciones(await erp<Incorporacion[]>(base + '/incorporaciones', sesion))
+      setAceptarTutor(false)
+    } catch (e) {
+      setError(String(e))
+      const config = await erp<Configuracion>(ruta + '/configuracion-incorporacion', sesion).catch(() => undefined)
+      if (config) setConfiguracion(config)
+    } finally { setOcupado(false) }
+  }
+
+  async function actualizarCuentas() {
+    if (!loteId || ocupado) return
+    setOcupado(true)
+    setError('')
+    try { setIncorporaciones(await erp<Incorporacion[]>(ruta + '/' + loteId + '/incorporaciones', sesion)) }
+    catch (e) { setError(String(e)) }
+    finally { setOcupado(false) }
+  }
 
   useEffect(() => {
     if (!loteId || !procesando) return
@@ -212,12 +281,27 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
   }
 
   const archivoActivo = lote?.archivos.find(a => a.posicion === detalle)
+  const incorporados = new Map(incorporaciones.map(i => [i.posicion, i]))
+  const revisiones = new Map(respuesta.filter(i => i.estado === 'REVISION').map(i => [i.posicion, i.motivo]))
+  const puedeIncorporar = configuracion?.habilitado && estadoLote === 'TERMINADO'
   return <section className="per-pagina" aria-label="Diagnóstico SIAGIE">
     <div className="erp-pagina-titulo"><div>
       <h2>Diagnóstico SIAGIE</h2>
       <p>Carga libretas y revisa la identificación, las coincidencias y las zonas de firma.</p>
     </div></div>
     {error && <p className="per-aviso" role="alert">{error}</p>}
+    {configuracion && <section className="per-panel" aria-labelledby="doc-config">
+      <div className="per-panel-cabecera">
+        <h3 id="doc-config">Incorporación excepcional 2026</h3>
+        <span>{configuracion.habilitado ? 'Habilitada' : 'Deshabilitada'}</span>
+      </div>
+      <p className="per-texto">Registro histórico para el expediente documental. Las cuentas nuevas requieren activación segura.</p>
+      {sesion.rol === 'DIRECCION' && <div className="per-acciones">
+        <button type="button" disabled={ocupado} onClick={() => void cambiarConfiguracion()}>
+          {configuracion.habilitado ? 'Deshabilitar incorporación' : 'Habilitar incorporación'}
+        </button>
+      </div>}
+    </section>}
     {cargando && <p className="per-texto" role="status">Consultando el lote activo…</p>}
     {!cargando && !procesando && <form className="per-panel" onSubmit={enviar}>
       <div className="per-panel-cabecera"><h3>{recibiendo ? 'Continuar recepción' : 'Cargar PDF'}</h3></div>
@@ -254,12 +338,50 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
         {['REVISION', 'DIAGNOSTICADO', 'DUPLICADO', 'ERROR'].map(estado =>
           lote.archivos.filter(a => a.estado === estado).length + ' · ' + etiqueta(estado)).join(' / ')}
       </p>
+      {respuesta.length > 0 && <p role="status">
+        {respuesta.filter(i => i.estado === 'INCORPORADO').length} incorporados · {revisiones.size} requieren revisión
+      </p>}
+      {(incorporaciones.length > 0 || (puedeIncorporar && lote.archivos.some(a => esCandidato(a) && !incorporados.has(a.posicion)))) &&
+        <div className="per-acciones">
+          {incorporaciones.length > 0 && <button type="button" disabled={ocupado} onClick={() => void actualizarCuentas()}>
+            Actualizar estado de cuentas
+          </button>}
+          {puedeIncorporar && lote.archivos.some(a => esCandidato(a) && !incorporados.has(a.posicion)) &&
+            <button type="button" className="boton-principal" disabled={ocupado} onClick={() => void incorporar()}>
+              Confirmar incorporación del lote
+            </button>}
+        </div>}
       {lote.archivos.map(a => <div className="per-fila" key={a.posicion}>
-        <div><strong>PDF {a.posicion}</strong><small>{a.posicion === enviando ? 'Cargando' : etiqueta(a.estado)}</small></div>
+        <div>
+          <strong>PDF {a.posicion}</strong><small>{a.posicion === enviando ? 'Cargando' : etiqueta(a.estado)}</small>
+          {revisiones.get(a.posicion) && <small>{revisiones.get(a.posicion)}</small>}
+          {incorporados.has(a.posicion) && <>
+            <small>Incorporado al historial 2026</small>
+            {incorporados.get(a.posicion)?.motivo && <small>{incorporados.get(a.posicion)?.motivo}</small>}
+            {incorporados.get(a.posicion)?.cuentaEstudiante && <small>
+              Cuenta de estudiante · {estadoCuenta[incorporados.get(a.posicion)!.cuentaEstudiante!]}
+            </small>}
+            {incorporados.get(a.posicion)?.cuentaTutor && <small>
+              Cuenta de tutor · {estadoCuenta[incorporados.get(a.posicion)!.cuentaTutor!]}
+            </small>}
+          </>}
+        </div>
         {a.diagnostico && <button type="button" aria-pressed={detalle === a.posicion}
-          onClick={() => setDetalle(a.posicion)}>Ver diagnóstico del PDF {a.posicion}</button>}
+          onClick={() => { setDetalle(a.posicion); setAceptarTutor(false) }}>Ver diagnóstico del PDF {a.posicion}</button>}
       </div>)}
     </section>}
     {archivoActivo && <Detalle archivo={archivoActivo} />}
+    {puedeIncorporar && archivoActivo && esCandidato(archivoActivo) && !incorporados.has(archivoActivo.posicion) &&
+      <section className="per-panel" aria-label={'Incorporación del PDF ' + archivoActivo.posicion}>
+        {archivoActivo.diagnostico?.pdf?.datos.tutor && <label>
+          <input type="checkbox" checked={aceptarTutor} disabled={ocupado}
+            onChange={evento => setAceptarTutor(evento.currentTarget.checked)} />
+          Verifiqué el tutor de igual nombre y autorizo reutilizar su ficha si existe una sola coincidencia.
+        </label>}
+        <div className="per-acciones">
+          <button type="button" className="boton-principal" disabled={ocupado}
+            onClick={() => void incorporar(archivoActivo.posicion)}>Confirmar incorporación del PDF {archivoActivo.posicion}</button>
+        </div>
+      </section>}
   </section>
 }

@@ -32,7 +32,7 @@ public class OfertaController {
   }
   @GetMapping("/secciones") public List<OfertaConsulta.Seccion> secciones(@RequestParam int anio,Authentication auth) {
     AccesoErp.actor(auth);
-    return jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE anio=? ORDER BY nivel,grado,nombre",
+    return jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE anio=? AND NOT solo_historica ORDER BY nivel,grado,nombre",
       (r,n)->new OfertaConsulta.Seccion(r.getObject(1,UUID.class),r.getInt(2),r.getString(3),r.getInt(4),r.getString(5)),anio);
   }
   @PostMapping("/secciones") @Transactional public OfertaConsulta.Seccion crearSeccion(@RequestBody SeccionEntrada p,Authentication auth) {
@@ -72,12 +72,12 @@ class OfertaConsultaImpl implements OfertaConsulta {
   OfertaConsultaImpl(JdbcTemplate jdbc) { this.jdbc=jdbc; }
   @Override public Seccion seccion(UUID id) {
     if (id==null) return null;
-    var filas=jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE id=?",
+    var filas=jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE id=? AND NOT solo_historica",
       (r,n)->new Seccion(r.getObject(1,UUID.class),r.getInt(2),r.getString(3),r.getInt(4),r.getString(5)),id);
     return filas.isEmpty()?null:filas.getFirst();
   }
   @Override public List<Seccion> secciones(int anio) {
-    return jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE anio=? ORDER BY nivel,grado,nombre",
+    return jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE anio=? AND NOT solo_historica ORDER BY nivel,grado,nombre",
       (r,n)->new Seccion(r.getObject(1,UUID.class),r.getInt(2),r.getString(3),r.getInt(4),r.getString(5)),anio);
   }
 }

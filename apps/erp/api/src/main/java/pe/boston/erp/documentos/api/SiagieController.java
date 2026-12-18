@@ -2,6 +2,8 @@ package pe.boston.erp.documentos.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -10,6 +12,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import pe.boston.erp.documentos.application.IncorporacionSiagie;
+import pe.boston.erp.documentos.application.IncorporacionSiagie.Configuracion;
+import pe.boston.erp.documentos.application.IncorporacionSiagie.Resultado;
 import pe.boston.erp.documentos.application.LotesSiagie;
 import pe.boston.erp.documentos.application.LotesSiagie.Lote;
 import pe.boston.erp.plataforma.AccesoErp;
@@ -18,10 +23,45 @@ import pe.boston.erp.plataforma.AccesoErp;
 @RequestMapping("/api/erp/v1/documentos/siagie/lotes")
 public class SiagieController {
   public record Crear(int cantidad) {}
+  public record ConfirmarTutor(boolean aceptarTutor) {}
 
   private final LotesSiagie lotes;
+  private final IncorporacionSiagie incorporacion;
 
-  public SiagieController(LotesSiagie lotes) { this.lotes = lotes; }
+  public SiagieController(LotesSiagie lotes, IncorporacionSiagie incorporacion) {
+    this.lotes = lotes;
+    this.incorporacion = incorporacion;
+  }
+
+  @GetMapping("/configuracion-incorporacion")
+  public ResponseEntity<Configuracion> configuracion(Authentication auth) {
+    actor(auth);
+    return privado(HttpStatus.OK, incorporacion.configuracion());
+  }
+
+  @PutMapping("/configuracion-incorporacion")
+  public ResponseEntity<Configuracion> configurar(@RequestBody Configuracion datos, Authentication auth) {
+    String responsable=actor(auth);
+    if (AccesoErp.coordinacion(auth))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Solo Dirección puede cambiar la configuración");
+    return privado(HttpStatus.OK, incorporacion.configurar(responsable,datos.habilitado()));
+  }
+
+  @GetMapping("/{id}/incorporaciones")
+  public ResponseEntity<List<Resultado>> incorporaciones(@PathVariable UUID id, Authentication auth) {
+    return privado(HttpStatus.OK, incorporacion.resultados(actor(auth),id));
+  }
+
+  @PostMapping("/{id}/incorporar")
+  public ResponseEntity<List<Resultado>> incorporarLote(@PathVariable UUID id, Authentication auth) {
+    return privado(HttpStatus.OK, incorporacion.confirmar(actor(auth),id,null,false));
+  }
+
+  @PostMapping("/{id}/archivos/{posicion}/incorporar")
+  public ResponseEntity<List<Resultado>> incorporarArchivo(@PathVariable UUID id, @PathVariable int posicion,
+      @RequestBody ConfirmarTutor datos, Authentication auth) {
+    return privado(HttpStatus.OK, incorporacion.confirmar(actor(auth),id,posicion,datos.aceptarTutor()));
+  }
 
   @PostMapping
   public ResponseEntity<Lote> crear(@RequestBody Crear datos, Authentication auth) {
@@ -64,5 +104,11 @@ public class SiagieController {
 
   private static <T> ResponseEntity<T> privado(HttpStatus estado, T dato) {
     return ResponseEntity.status(estado).cacheControl(CacheControl.noStore()).body(dato);
+  }
+
+  @ExceptionHandler(ResponseStatusException.class)
+  ResponseEntity<Map<String,String>> error(ResponseStatusException e) {
+    return ResponseEntity.status(e.getStatusCode()).cacheControl(CacheControl.noStore()).body(
+        Map.of("mensaje",e.getReason()==null?"No tienes acceso a la operación":e.getReason()));
   }
 }

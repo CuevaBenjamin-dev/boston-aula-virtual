@@ -28,7 +28,7 @@ class MatriculasAsistenciaConsulta implements MatriculasParaAsistencia {
     return db.query("""
       SELECT DISTINCT m.id,m.persona_id,m.seccion_id,p.nombres||' '||p.apellidos,m.estado
       FROM mat_matriculas m JOIN per_personas p ON p.id=m.persona_id
-      WHERE m.persona_id=? AND m.anio=? AND m.estado<>'BORRADOR'
+      WHERE m.persona_id=? AND m.anio=? AND m.estado<>'BORRADOR' AND NOT m.origen_siagie_2026
       ORDER BY m.id,m.persona_id,m.seccion_id,p.nombres||' '||p.apellidos,m.estado
       """,(r,n)->new Miembro(r.getObject(1,UUID.class),r.getObject(2,UUID.class),
         r.getObject(3,UUID.class),r.getString(4),r.getString(5)),personaId,anio);

@@ -89,7 +89,7 @@ public class AsignacionesController {
     Long compatible=jdbc.queryForObject("""
       SELECT count(*) FROM ofe_secciones s JOIN ofe_asignaturas u
         ON s.anio=u.anio AND s.nivel=u.nivel AND s.grado=u.grado
-      WHERE s.id=? AND u.id=?
+      WHERE s.id=? AND u.id=? AND NOT s.solo_historica
       """,Long.class,p.seccionId(),p.asignaturaId());
     if (compatible==0) throw new IllegalArgumentException("La asignatura no pertenece al año y grado de esta sección");
     // Serializa las altas del mismo docente (incluidos los lotes) para evitar duplicados concurrentes.

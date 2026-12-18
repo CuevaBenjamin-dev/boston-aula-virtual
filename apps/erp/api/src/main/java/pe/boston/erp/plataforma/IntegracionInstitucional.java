@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -76,15 +77,19 @@ public class IntegracionInstitucional {
       solicitar("IDENTIDAD","PERSONA",id,"DOCENTE",huellaCuenta(id,"DOCENTE"));
       solicitar("AULA","PERFIL",id,"DOCENTE",perfil(id,"DOCENTE"));
     }
-    List<UUID> estudiantes=db.query("SELECT DISTINCT persona_id FROM mat_matriculas WHERE persona_id IS NOT NULL AND estado<>'BORRADOR'",
+    List<UUID> estudiantes=db.query("""
+      SELECT DISTINCT persona_id FROM mat_matriculas
+      WHERE persona_id IS NOT NULL AND estado<>'BORRADOR' AND NOT origen_siagie_2026
+      """,
       (r,n)->r.getObject(1,UUID.class));
     for(UUID id:estudiantes) {
-      solicitar("IDENTIDAD","PERSONA",id,"ESTUDIANTE",huellaCuenta(id,"ESTUDIANTE"));
+      if (usuarioSiagie(id,"ESTUDIANTE")==null)
+        solicitar("IDENTIDAD","PERSONA",id,"ESTUDIANTE",huellaCuenta(id,"ESTUDIANTE"));
       solicitar("AULA","PERFIL",id,"ESTUDIANTE",perfil(id,"ESTUDIANTE"));
     }
     List<Par> pares=db.query("""
       SELECT s.id,a.id FROM ofe_secciones s JOIN ofe_asignaturas a
-      ON a.anio=s.anio AND a.nivel=s.nivel AND a.grado=s.grado ORDER BY s.id,a.id
+      ON a.anio=s.anio AND a.nivel=s.nivel AND a.grado=s.grado WHERE NOT s.solo_historica ORDER BY s.id,a.id
       """,(r,n)->new Par(r.getObject(1,UUID.class),r.getObject(2,UUID.class)));
     for(Par par:pares) {
       Curso curso=curso(par.seccion(),par.asignatura());
@@ -109,16 +114,23 @@ public class IntegracionInstitucional {
     try {
       int confirmaciones=0;
       if ("IDENTIDAD".equals(s.sistema())) {
-        UUID persona="MATRICULA".equals(s.entidadTipo())
-          ?db.queryForObject("SELECT persona_id FROM mat_matriculas WHERE id=?",UUID.class,s.entidadId())
-          :s.entidadId();
-        if (persona==null) throw new IllegalStateException("Matrícula sin persona confirmada");
-        if ("MATRICULA".equals(s.entidadTipo())) { enviarCuenta(s,persona,"ESTUDIANTE"); confirmaciones++; }
-        else {
-          long docente=db.queryForObject("SELECT count(*) FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE'",Long.class,persona);
-          long alumno=db.queryForObject("SELECT count(*) FROM mat_matriculas WHERE persona_id=? AND estado<>'BORRADOR'",Long.class,persona);
-          if (docente>0) { enviarCuenta(s,persona,"DOCENTE"); confirmaciones++; }
-          if (alumno>0) { enviarCuenta(s,persona,"ESTUDIANTE"); confirmaciones++; }
+        if ("SIAGIE_CUENTA".equals(s.entidadTipo())) {
+          String usuario=usuarioSiagie(s.entidadId(),s.accion());
+          if (usuario==null) throw new IllegalStateException("Falta la solicitud de cuenta SIAGIE");
+          enviarCuentaSiagie(s,s.entidadId(),s.accion(),usuario);
+          confirmaciones++;
+        } else {
+          UUID persona="MATRICULA".equals(s.entidadTipo())
+            ?db.queryForObject("SELECT persona_id FROM mat_matriculas WHERE id=?",UUID.class,s.entidadId())
+            :s.entidadId();
+          if (persona==null) throw new IllegalStateException("Matrícula sin persona confirmada");
+          if ("MATRICULA".equals(s.entidadTipo())) { enviarCuenta(s,persona,"ESTUDIANTE"); confirmaciones++; }
+          else {
+            long docente=db.queryForObject("SELECT count(*) FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE'",Long.class,persona);
+            long alumno=db.queryForObject("SELECT count(*) FROM mat_matriculas WHERE persona_id=? AND estado<>'BORRADOR' AND NOT origen_siagie_2026",Long.class,persona);
+            if (docente>0) { enviarCuenta(s,persona,"DOCENTE"); confirmaciones++; }
+            if (alumno>0) { enviarCuenta(s,persona,"ESTUDIANTE"); confirmaciones++; }
+          }
         }
       } else if ("AULA".equals(s.sistema())) {
         if ("PERFIL".equals(s.entidadTipo())) {
@@ -135,7 +147,7 @@ public class IntegracionInstitucional {
           List<Par> pares=db.query("""
             SELECT s.id,a.id FROM mat_matriculas m JOIN ofe_secciones s ON s.id=m.seccion_id
             JOIN ofe_asignaturas a ON a.anio=s.anio AND a.nivel=s.nivel AND a.grado=s.grado
-            WHERE m.id=?
+            WHERE m.id=? AND NOT m.origen_siagie_2026 AND NOT s.solo_historica
             """,(r,n)->new Par(r.getObject(1,UUID.class),r.getObject(2,UUID.class)),s.entidadId());
           for(Par par:pares) { enviarCurso(s,par); confirmaciones++; }
         }
@@ -154,9 +166,24 @@ public class IntegracionInstitucional {
   }
 
   private void enviarCuenta(Solicitud s,UUID persona,String tipo) throws Exception {
+    String usuario=usuarioSiagie(persona,tipo);
+    if (usuario!=null && "ESTUDIANTE".equals(tipo)) {
+      enviarCuentaSiagie(s,persona,tipo,usuario);
+      return;
+    }
     var foto=cuenta(persona,tipo);
     String ruta=identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/"+tipo;
     enviar(ruta,foto,s.id());
+  }
+
+  private String usuarioSiagie(UUID persona,String tipo) {
+    return db.queryForList("SELECT usuario FROM doc_siagie_cuentas WHERE persona_id=? AND tipo=?",
+      String.class,persona,tipo).stream().findFirst().orElse(null);
+  }
+
+  private void enviarCuentaSiagie(Solicitud s,UUID persona,String tipo,String usuario) throws Exception {
+    enviar(identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/"+tipo+"/siagie",
+      Map.of("usuario",usuario),s.id());
   }
   private void enviarCurso(Solicitud s,Par par) throws Exception {
     Curso foto=curso(par.seccion(),par.asignatura());
@@ -187,7 +214,7 @@ public class IntegracionInstitucional {
     if (usuario==null) throw new IllegalStateException("Documento requerido para la cuenta "+tipo);
     boolean activa="DOCENTE".equals(tipo)
       ?db.queryForObject("SELECT EXISTS(SELECT 1 FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE' AND periodo @> now())",Boolean.class,id)
-      :db.queryForObject("SELECT EXISTS(SELECT 1 FROM mat_matriculas WHERE persona_id=? AND estado IN ('VIGENTE','FINALIZADA'))",Boolean.class,id);
+      :db.queryForObject("SELECT EXISTS(SELECT 1 FROM mat_matriculas WHERE persona_id=? AND estado IN ('VIGENTE','FINALIZADA') AND NOT origen_siagie_2026)",Boolean.class,id);
     return new Cuenta(id,tipo,usuario,activa);
   }
   private static String normalizar(String palabra) {
@@ -208,7 +235,7 @@ public class IntegracionInstitucional {
   private Par parDeCurso(UUID id) {
     var pares=db.query("""
       SELECT s.id,a.id FROM ofe_secciones s JOIN ofe_asignaturas a
-      ON a.anio=s.anio AND a.nivel=s.nivel AND a.grado=s.grado
+      ON a.anio=s.anio AND a.nivel=s.nivel AND a.grado=s.grado WHERE NOT s.solo_historica
       """,(r,n)->new Par(r.getObject(1,UUID.class),r.getObject(2,UUID.class)));
     return pares.stream().filter(p->id.equals(cursoId(p.seccion(),p.asignatura()))).findFirst().orElse(null);
   }
@@ -219,7 +246,7 @@ public class IntegracionInstitucional {
     var datos=db.query("""
       SELECT s.anio,s.nivel,s.grado,s.nombre,a.codigo,a.nombre
       FROM ofe_secciones s JOIN ofe_asignaturas a ON a.anio=s.anio AND a.nivel=s.nivel AND a.grado=s.grado
-      WHERE s.id=? AND a.id=?
+      WHERE s.id=? AND a.id=? AND NOT s.solo_historica
       """,(r,n)->new Object[]{r.getInt(1),r.getString(2),r.getInt(3),r.getString(4),r.getString(5),r.getString(6)},seccion,asignatura);
     if (datos.isEmpty()) throw new IllegalStateException("Oferta incompleta para curso");
     Object[] d=datos.getFirst();
@@ -228,7 +255,7 @@ public class IntegracionInstitucional {
       ORDER BY persona_id
       """,(r,n)->r.getObject(1,UUID.class),seccion);
     List<UUID> finalizados=db.query("""
-      SELECT DISTINCT persona_id FROM mat_matriculas WHERE seccion_id=? AND estado='FINALIZADA'
+      SELECT DISTINCT persona_id FROM mat_matriculas WHERE seccion_id=? AND estado='FINALIZADA' AND NOT origen_siagie_2026
       ORDER BY persona_id
       """,(r,n)->r.getObject(1,UUID.class),seccion);
     List<Docente> docentes=db.query("""

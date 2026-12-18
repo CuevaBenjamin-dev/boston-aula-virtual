@@ -358,7 +358,7 @@ public class AsistenciaService {
           && matriculas.puedeSolicitar(persona,r.getObject(10,UUID.class))),persona,anio);
   }
   public List<Integer> anios(UUID persona) {
-    return db.query("SELECT DISTINCT anio FROM mat_matriculas WHERE persona_id=? AND estado<>'BORRADOR' ORDER BY anio DESC",
+    return db.query("SELECT DISTINCT anio FROM mat_matriculas WHERE persona_id=? AND estado<>'BORRADOR' AND NOT origen_siagie_2026 ORDER BY anio DESC",
       (r,n)->r.getInt(1),persona);
   }
   public Estadisticas estadisticas(UUID persona,int anio) {

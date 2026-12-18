@@ -29,3 +29,11 @@ El lote de 50 de `LotesSiagieTest#mideLoteAutenticadoDeCincuentaConErroresIndepe
 La medición usa archivos pequeños, excluye arranque y espera del planificador, y no mide memoria total del contenedor. Los límites no garantizan aislamiento productivo.
 
 En Compose local se validó la copia previa y se sustituyeron solo las imágenes del ERP. Flyway aplicó V13 sobre V9 y los conteos de Personas, Matrículas, Oferta, Asignaciones y Asistencia se mantuvieron. Mediante HTTP en `127.0.0.1:8089`, el login OIDC real de Coordinación y CSRF permitieron recibir un PDF ficticio válido y otro inválido, encolar, consultar progreso y comprobar revisión y error. Se verificó la entrada de la pantalla en navegador. La prueba de UI con sesión simulada y la prueba HTTP real son verificaciones separadas.
+
+## Incremento 2
+
+- `IncorporacionSiagieTest` usa PostgreSQL aislado, sesiones ERP sintéticas y destinos de integración HTTP simulados. Comprueba confirmación individual y por lote, concurrencia, acceso al lote, interruptor de Dirección, conflictos de titular y tutor, regularización del nacimiento, matrícula ordinaria 2027 y exclusión del historial de Aula y Asistencia tras reconciliar.
+- `CuentasSiagieTest` levanta Identidad y PostgreSQL aislados. Comprueba el token de servicio real, permisos, generación en resguardo para ambos roles, colisiones y preservación de una cuenta suspendida con contraseña personalizada.
+- `MatriculasHttpTest`, `ArquitecturaModularTest` y las pruebas focalizadas de Identidad verifican regresiones. ERP Web compila y su prueba de Documentos comprueba el diálogo de confirmación y el estado de cuenta.
+
+Para revisión local, abra **ERP → Documentos**, elija un lote terminado y revise el diagnóstico de un PDF de 2026. Confirme ese PDF o el lote y consulte el resultado por posición. Use **Actualizar estado de cuentas** después de que procese la integración. En Dirección puede cambiar el interruptor. Las cuatro libretas aceptadas se conservaron para revisión del propietario; las escrituras de prueba utilizaron registros sintéticos aislados.

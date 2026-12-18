@@ -14,6 +14,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController @RequestMapping("/api/identidad") public class CuentasController {
   private final JdbcTemplate db; private final PasswordEncoder encoder; private final Restablecimiento restablecimiento; private final SecureRandom aleatorio=new SecureRandom();
@@ -52,8 +53,13 @@ import org.springframework.web.bind.annotation.*;
   @PostMapping("/docentes") @ResponseStatus(HttpStatus.CREATED) @Transactional public Map<String,UUID> crearDocente(@RequestBody NuevaDocente d) {
     return crear(new Nueva(d.usuario(),d.claveInicial(),"DOCENTE",d.referenciaErp(),false));
   }
-  @PutMapping("/cuentas/{id}/estado") public void estado(@PathVariable UUID id,@RequestBody Suspension d) {
-    db.update("UPDATE cuentas SET activo=?,sesion_version=sesion_version+1 WHERE id=?",d.activo(),id); auditar(id,d.activo()?"CUENTA_ACTIVADA":"CUENTA_SUSPENDIDA");
+  @PutMapping("/cuentas/{id}/estado") @Transactional public void estado(@PathVariable UUID id,@RequestBody Suspension d) {
+    int filas=db.update("UPDATE cuentas SET activo=?,sesion_version=sesion_version+1 WHERE id=? AND (NOT ? OR NOT resguardo_siagie)",
+      d.activo(),id,d.activo());
+    if (filas==0 && d.activo() && Boolean.TRUE.equals(db.queryForObject(
+        "SELECT EXISTS(SELECT 1 FROM cuentas WHERE id=? AND resguardo_siagie)",Boolean.class,id)))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta SIAGIE requiere activación segura");
+    auditar(id,d.activo()?"CUENTA_ACTIVADA":"CUENTA_SUSPENDIDA");
     if(!d.activo()) db.update("DELETE FROM oauth2_authorization WHERE principal_name=(SELECT usuario FROM cuentas WHERE id=?)",id);
   }
   @PostMapping("/cuentas/{id}/recuperacion") public Map<String,String> recuperacion(@PathVariable UUID id) {
