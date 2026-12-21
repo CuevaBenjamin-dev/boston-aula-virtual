@@ -33,7 +33,7 @@ public class LotesSiagie {
   private final DiagnosticoPdf pdf = new DiagnosticoPdf();
 
   public record Archivo(int posicion, String estado, Integer bytes, JsonNode diagnostico) {}
-  public record Lote(UUID id, String estado, int cantidad, long terminados, List<Archivo> archivos) {}
+  public record Lote(UUID id, String estado, int cantidad, long terminados, List<Archivo> archivos, String modoPublicacion) {}
   public record Resumen(UUID id, String estado, int cantidad, java.time.OffsetDateTime creadoEn) {}
   private record Turno(UUID id, int posicion, String hash, UUID ejecucion, int intentos) {}
 
@@ -48,13 +48,23 @@ public class LotesSiagie {
 
   @Transactional
   public Lote crear(String actor, int cantidad) {
+    return crear(actor,cantidad,null,null,null,false);
+  }
+
+  @Transactional
+  public Lote crear(String actor,int cantidad,String modo,AmbitoSiagie grupo,Integer esperados,boolean correcciones) {
     if (cantidad < 1 || cantidad > 50) throw error(HttpStatus.BAD_REQUEST, "El lote admite entre 1 y 50 archivos");
+    if (modo!=null && !List.of("AUTOMATICA","CONFIRMADA").contains(modo)
+        || grupo!=null && !grupo.valido() || esperados!=null && (esperados<=0 || grupo==null)
+        || modo==null && (grupo!=null || correcciones) || correcciones && !"CONFIRMADA".equals(modo))
+      throw error(HttpStatus.BAD_REQUEST,"Revisa el ámbito, la cantidad esperada y la modalidad de publicación");
     vencerRecepciones();
     UUID id = UUID.randomUUID();
+    UUID grupoId=grupo==null?null:grupo.registrar(db,esperados);
     int filas = db.update("""
-        INSERT INTO doc_lotes_siagie(id,actor_sub,estado,cantidad)
-        VALUES(?,?,'RECIBIENDO',?) ON CONFLICT DO NOTHING
-        """, id, actor, cantidad);
+        INSERT INTO doc_lotes_siagie(id,actor_sub,estado,cantidad,modo_publicacion,grupo_declarado,correcciones)
+        VALUES(?,?,'RECIBIENDO',?,?,?,?) ON CONFLICT DO NOTHING
+        """, id, actor, cantidad,modo,grupoId,correcciones);
     if (filas == 0) throw error(HttpStatus.CONFLICT, "Ya existe un lote en recepción o procesamiento");
     db.update("INSERT INTO doc_archivos_siagie(lote_id,posicion) SELECT ?,n FROM generate_series(1,?) n", id, cantidad);
     return consultar(actor, id);
@@ -69,11 +79,23 @@ public class LotesSiagie {
   }
 
   public List<Resumen> recientes(String actor) {
+    return recientes(actor,false);
+  }
+
+  public List<Resumen> recientes(String actor,boolean direccion) {
     return db.query("""
-        SELECT id,estado,cantidad,creado_en FROM doc_lotes_siagie WHERE actor_sub=?
+        SELECT id,estado,cantidad,creado_en FROM doc_lotes_siagie WHERE actor_sub=? OR (? AND modo_publicacion IS NOT NULL)
         ORDER BY creado_en DESC,id DESC LIMIT 20
         """, (r,n) -> new Resumen(r.getObject(1,UUID.class),r.getString(2),r.getInt(3),
-        r.getObject(4,java.time.OffsetDateTime.class)), actor);
+        r.getObject(4,java.time.OffsetDateTime.class)), actor,direccion);
+  }
+
+  public String responsable(String actor,UUID id,boolean direccion) {
+    var resultados=db.queryForList("""
+        SELECT actor_sub FROM doc_lotes_siagie WHERE id=? AND (actor_sub=? OR (? AND modo_publicacion IS NOT NULL))
+        """,String.class,id,actor,direccion);
+    if (resultados.isEmpty()) throw error(HttpStatus.NOT_FOUND,"Lote no encontrado");
+    return resultados.getFirst();
   }
 
   @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -84,7 +106,8 @@ public class LotesSiagie {
         WHERE lote_id=? ORDER BY posicion
         """, (r,n) -> new Archivo(r.getInt(1), r.getString(2), r.getObject(3,Integer.class),
         r.getString(4) == null ? null : json.readTree(r.getString(4))), id);
-    return new Lote(id, estado, archivos.size(), archivos.stream().filter(a -> TERMINALES.contains(a.estado())).count(), archivos);
+    String modo=db.queryForObject("SELECT modo_publicacion FROM doc_lotes_siagie WHERE id=?",String.class,id);
+    return new Lote(id, estado, archivos.size(), archivos.stream().filter(a -> TERMINALES.contains(a.estado())).count(), archivos,modo);
   }
 
   @Transactional
@@ -207,8 +230,17 @@ public class LotesSiagie {
 
   private boolean duplicado(Turno turno) {
     return Boolean.TRUE.equals(db.queryForObject("""
-        SELECT EXISTS(SELECT 1 FROM doc_archivos_siagie WHERE sha256=? AND estado IN ('DIAGNOSTICADO','REVISION'))
-        """, Boolean.class, turno.hash()));
+        SELECT EXISTS(SELECT 1 FROM doc_archivos_siagie a JOIN doc_lotes_siagie previo ON previo.id=a.lote_id
+          JOIN doc_lotes_siagie actual ON actual.id=?
+          LEFT JOIN doc_siagie_grupos g ON g.id=previo.grupo_declarado
+          WHERE a.sha256=? AND a.estado IN ('DIAGNOSTICADO','REVISION')
+            AND (actual.modo_publicacion IS NULL OR (previo.modo_publicacion IS NOT NULL AND
+              (a.lote_id=actual.id OR EXISTS (SELECT 1 FROM doc_siagie_proceso p
+                WHERE (p.lote_id,p.posicion)=(a.lote_id,a.posicion) AND p.estado NOT IN ('DUPLICADO','ERROR','REVISION'))) AND
+              (g.id IS NULL OR (g.anio::text,g.nivel,g.grado::text,g.seccion)=
+              (a.diagnostico #>> '{pdf,datos,anio}',a.diagnostico #>> '{pdf,datos,nivel}',
+               a.diagnostico #>> '{pdf,datos,grado}',upper(a.diagnostico #>> '{pdf,datos,seccion}'))))))
+        """, Boolean.class, turno.id(),turno.hash()));
   }
 
   private void finalizar(Turno t, String estado, String huellaDoc, Map<String,?> diagnostico) {
@@ -248,9 +280,9 @@ public class LotesSiagie {
     return bytes.length >= 8 && new String(bytes,0,5, StandardCharsets.US_ASCII).equals("%PDF-");
   }
 
-  private static String clave(String hash) { return "siagie/recepcion/"+hash; }
+  static String clave(String hash) { return "siagie/recepcion/"+hash; }
 
-  private static String huella(byte[] bytes) {
+  static String huella(byte[] bytes) {
     try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
     catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
   }

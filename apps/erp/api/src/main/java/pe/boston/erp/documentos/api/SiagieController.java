@@ -12,8 +12,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import pe.boston.erp.documentos.application.AmbitoSiagie;
 import pe.boston.erp.documentos.application.IncorporacionSiagie;
 import pe.boston.erp.documentos.application.IncorporacionSiagie.Configuracion;
+import pe.boston.erp.documentos.application.IncorporacionSiagie.Incorporada;
 import pe.boston.erp.documentos.application.IncorporacionSiagie.Resultado;
 import pe.boston.erp.documentos.application.LotesSiagie;
 import pe.boston.erp.documentos.application.LotesSiagie.Lote;
@@ -22,7 +24,7 @@ import pe.boston.erp.plataforma.AccesoErp;
 @RestController
 @RequestMapping("/api/erp/v1/documentos/siagie/lotes")
 public class SiagieController {
-  public record Crear(int cantidad) {}
+  public record Crear(int cantidad,String modoPublicacion,AmbitoSiagie grupo,Integer esperados,Boolean correcciones) {}
   public record ConfirmarTutor(boolean aceptarTutor) {}
 
   private final LotesSiagie lotes;
@@ -48,24 +50,29 @@ public class SiagieController {
   }
 
   @GetMapping("/{id}/incorporaciones")
-  public ResponseEntity<List<Resultado>> incorporaciones(@PathVariable UUID id, Authentication auth) {
-    return privado(HttpStatus.OK, incorporacion.resultados(actor(auth),id));
+  public ResponseEntity<List<Incorporada>> incorporaciones(@PathVariable UUID id, Authentication auth) {
+    return privado(HttpStatus.OK, incorporacion.resultados(responsable(auth,id),id));
   }
 
   @PostMapping("/{id}/incorporar")
   public ResponseEntity<List<Resultado>> incorporarLote(@PathVariable UUID id, Authentication auth) {
-    return privado(HttpStatus.OK, incorporacion.confirmar(actor(auth),id,null,false));
+    String responsable=actor(auth);
+    soloDiagnostico(responsable,id);
+    return privado(HttpStatus.OK, incorporacion.confirmar(responsable,id,null,false));
   }
 
   @PostMapping("/{id}/archivos/{posicion}/incorporar")
   public ResponseEntity<List<Resultado>> incorporarArchivo(@PathVariable UUID id, @PathVariable int posicion,
       @RequestBody ConfirmarTutor datos, Authentication auth) {
-    return privado(HttpStatus.OK, incorporacion.confirmar(actor(auth),id,posicion,datos.aceptarTutor()));
+    String responsable=actor(auth);
+    soloDiagnostico(responsable,id);
+    return privado(HttpStatus.OK, incorporacion.confirmar(responsable,id,posicion,datos.aceptarTutor()));
   }
 
   @PostMapping
   public ResponseEntity<Lote> crear(@RequestBody Crear datos, Authentication auth) {
-    return privado(HttpStatus.CREATED, lotes.crear(actor(auth),datos.cantidad()));
+    return privado(HttpStatus.CREATED, lotes.crear(actor(auth),datos.cantidad(),datos.modoPublicacion(),
+        datos.grupo(),datos.esperados(),Boolean.TRUE.equals(datos.correcciones())));
   }
 
   @GetMapping("/activo")
@@ -76,12 +83,12 @@ public class SiagieController {
 
   @GetMapping
   public ResponseEntity<java.util.List<LotesSiagie.Resumen>> recientes(Authentication auth) {
-    return privado(HttpStatus.OK, lotes.recientes(actor(auth)));
+    return privado(HttpStatus.OK, lotes.recientes(actor(auth),!AccesoErp.coordinacion(auth)));
   }
 
   @GetMapping("/{id}")
   public ResponseEntity<Lote> consultar(@PathVariable UUID id, Authentication auth) {
-    return privado(HttpStatus.OK, lotes.consultar(actor(auth),id));
+    return privado(HttpStatus.OK, lotes.consultar(responsable(auth,id),id));
   }
 
   @PutMapping(value="/{id}/archivos/{posicion}", consumes=MediaType.APPLICATION_OCTET_STREAM_VALUE)
@@ -100,6 +107,15 @@ public class SiagieController {
   private static String actor(Authentication auth) {
     try { return AccesoErp.actor(auth); }
     catch (SecurityException e) { throw new ResponseStatusException(HttpStatus.FORBIDDEN); }
+  }
+
+  private void soloDiagnostico(String actor,UUID id) {
+    if (lotes.consultar(actor,id).modoPublicacion()!=null)
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Este lote utiliza el procesamiento de libretas");
+  }
+
+  private String responsable(Authentication auth,UUID id) {
+    return lotes.responsable(actor(auth),id,!AccesoErp.coordinacion(auth));
   }
 
   private static <T> ResponseEntity<T> privado(HttpStatus estado, T dato) {

@@ -4,6 +4,7 @@ import type { Sesion } from '../../shared/api/sesion'
 import { api, guardar, type Capacidades, type Condicion, type Pagina, type Persona, type ReferenciaPersona, type TipoDocumento } from './api'
 import { EstadoIntegracion } from '../../shared/ui/EstadoIntegracion'
 import { IconoInstitucional } from '../../shared/ui/IconoInstitucional'
+import { FichaTutorSiagie } from './TutoresSiagie'
 import './directorio.css'
 import './ficha.css'
 import './identificacion.css'
@@ -509,3 +510,4 @@ export function PersonasModulo({ sesion }: { sesion: Sesion }) {
     <Route path="nueva" element={<Registro sesion={sesion} capacidades={capacidades} />} />
     <Route path=":id" element={<Ficha sesion={sesion} capacidades={capacidades} />} /></Routes>
 }
+    <Route path="tutores-siagie/:id" element={capacidades.consultar ? <FichaTutorSiagie sesion={sesion} /> : <Aviso mensaje="Consulta reservada al directorio institucional." />} />

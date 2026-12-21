@@ -39,3 +39,10 @@ Tras la aceptación del diagnóstico, Dirección o Coordinación puede confirmar
 El DNI vigente y el nombre deben corresponder al titular. Se reutilizan la persona y la matrícula 2026 compatibles. Las altas conservan los datos de la libreta y marcan el nacimiento ausente para regularizarlo cuando corresponda. El tutor sin ficha se registra provisionalmente. Si hay una sola coincidencia por nombre en otra sección, el operador debe verificarla y confirmarla por separado. Homónimos, discrepancias de identidad y matrículas incompatibles quedan para revisión. Los faltantes que impiden identificar al estudiante o su sección también quedan para revisión.
 
 La elegibilidad para documentos propios se conserva independientemente de la vigencia de la matrícula. Las cuentas existentes conservan sus credenciales y bloqueos. La habilitación privada de cuentas nuevas requiere un procedimiento de verificación de titularidad pendiente. La firma, la publicación y la consulta de documentos privados desde Aula quedan para incrementos posteriores. MODULA está postergado por orden del propietario.
+## Incremento 3B · libretas SIAGIE
+
+La carga por ámbito requiere año, nivel, grado y sección. En carga libre, esos campos se obtienen del original. Una diferencia con el ámbito indicado queda para revisión. La cantidad esperada en la carga organizada es informativa.
+
+Las dos modalidades procesan cada PDF por separado. Deben estar confirmadas la incorporación, ambas cuentas y las autorizaciones de firma aplicables a la fecha documental para publicar. La confirmación de Dirección puede reutilizarse para otros PDF del ámbito cuando coincide el tutor. Dirección autoriza las firmas y Coordinación puede procesar sus lotes. Cada intento conserva el diagnóstico y el original. Las libretas con firmas faltantes pueden reanudarse cuando se completen.
+
+Una sustitución con contenido distinto se identifica como corrección. El operador confirma su publicación. La edición publicada anterior permanece vigente hasta ese momento. La administración de cuentas y el acceso familiar quedan pendientes del incremento 4.

@@ -37,3 +37,40 @@ En Compose local se validó la copia previa y se sustituyeron solo las imágenes
 - `MatriculasHttpTest`, `ArquitecturaModularTest` y las pruebas focalizadas de Identidad verifican regresiones. ERP Web compila y su prueba de Documentos comprueba el diálogo de confirmación y el estado de cuenta.
 
 Para revisión local, abra **ERP → Documentos**, elija un lote terminado y revise el diagnóstico de un PDF de 2026. Confirme ese PDF o el lote y consulte el resultado por posición. Use **Actualizar estado de cuentas** después de que procese la integración. En Dirección puede cambiar el interruptor. Las cuatro libretas aceptadas se conservaron para revisión del propietario; las escrituras de prueba utilizaron registros sintéticos aislados.
+
+### Seguimiento de visibilidad
+
+Abra el diagnóstico ya incorporado y navegue desde **Registros vinculados** hacia el estudiante, el tutor provisional y la matrícula. La conciliación anterior se puede desplegar en el mismo detalle. En **Personas** busque el apellido del tutor y abra la ficha de solo lectura. En el expediente de matrícula compruebe **Primaria · 1.º A**, el estado **Finalizada** y **Sin proyección** en Aula.
+
+Pasaron ocho pruebas focalizadas de ERP, veinte de interfaz y la compilación de ERP Web. La consulta autenticada de solo lectura en el entorno local confirmó las fichas vinculadas, la búsqueda por apellido, la sección del expediente y el diagnóstico original. Los conteos se conservaron en una incorporación, una tutoría y dos cuentas en resguardo, ambas deshabilitadas. La actualización local de ERP mantuvo el esquema V14.
+
+### Ajustes finales del directorio y Documentos
+
+Pasaron nueve pruebas focalizadas de backend, catorce de interfaz y la compilación de ERP Web. El caso de directorio comprobó resultados mezclados en tres páginas, búsqueda sin tildes, filtros, total único y exclusión de los provisionales en los selectores ordinarios. Las pruebas de interfaz verificaron la fila en la misma tabla, su ficha de solo lectura y la distinción entre incorporación completada, regularización pendiente y diagnóstico original.
+
+La comprobación autenticada de solo lectura en el ERP local usó la incorporación ya existente. Confirmó que el tutor cuenta en el resultado unificado y se excluye con vigencia activa o en selectores ordinarios. Documentos conserva los datos pendientes y la conciliación original. Se mantuvieron los conteos de personas, matrículas, libretas, incorporaciones, tutores, tutorías y cuentas, con ambas cuentas en resguardo deshabilitadas. El esquema local continúa en V14.
+
+## Incremento 3A
+
+Las tres pruebas de `FirmasDocumentalesTest` pasaron en PostgreSQL y SeaweedFS aislados. Cubren carga y rechazo de PNG, versiones conservadas e idempotencia, denegación sin sesión y por rol, CSRF, descarga sin caché, acceso anónimo directo a SeaweedFS denegado, conciliación sin altas académicas, autorización y revocación por Dirección, alcance por tipo documental y año, prioridad por sección y relevo con historial.
+
+También pasaron la prueba de arquitectura modular, una regresión del diagnóstico SIAGIE con SeaweedFS y tres pruebas de interfaz de Documentos. La compilación de ERP Web verificó ambos recorridos. Los ensayos de escritura usaron imágenes y titulares sintéticos aislados.
+
+La verificación inicial en ERP V15 con OIDC real de Coordinación comprobó el registro vacío, las tutorías de referencia y el rechazo de una carga inválida con el token CSRF del navegador. Se conservaron los conteos de personas, matrículas, libretas, incorporaciones y tutorías SIAGIE.
+
+Tras incorporar el titular institucional se ejecutaron cuatro pruebas de firmas, una de arquitectura modular, cuatro de ERP Web y la compilación de ERP Web. Se comprobó el registro idempotente por Dirección, el rechazo de un titular institucional en tutorías y relevos, y una autorización acotada a la función, el tipo documental, la vigencia y la versión.
+
+La comprobación autenticada local en V16 verificó diez PNG privados, nueve titulares pendientes con sus tutorías y una autorización de la versión combinada para Dirección general en SIAGIE 2026. La API sin sesión y el acceso directo anónimo a SeaweedFS denegaron la lectura. Los conteos académicos, documentales previos y de Identidad se conservaron.
+
+Para revisar, abrir **Documentos → Firmas y sellos**, seleccionar **Dirección institucional**, su serie combinada y **Versión 1**. La autorización figura debajo de **Ver imagen privada**. En **Tutorías**, elegir 2026 para consultar las nueve asignaciones. En **Titulares e imágenes** se distingue el estado pendiente de los tutores.
+## Incremento 3B
+
+- Las cuatro variantes privadas se leyeron en memoria y se ensayaron con marcas gráficas sintéticas. Se verificaron sus páginas de firma, incluso la página intermedia y la muestra con espacio limitado. Las copias conservan el texto y el render original fuera de las firmas.
+- La prueba integrada usa PostgreSQL y SeaweedFS aislados. Verifica el ámbito organizado, el contraste de cada PDF, los duplicados de un lote mixto, la autorización única para dos secciones compatibles, la reanudación tras recibir una firma faltante, la confirmación de Identidad simulada y la ausencia de proyección académica.
+- Se verificaron publicación automática, confirmación, descarga autenticada y reemplazo por nueva versión sin perder la publicación previa durante la revisión. La interfaz comprueba la carga organizada y los recorridos de recepción, diagnóstico y registro de firmas.
+
+Pasaron 16 casos focalizados de backend y arquitectura, 5 de interfaz y la compilación de ERP Web. La prueba de regresión de 50 PDF sintéticos midió 3,946 s de carga y 2,848 s de diagnóstico, con 151,5 MiB de pico de heap muestreado en la JVM de pruebas. Estas cifras corresponden al diagnóstico de los PDF sintéticos. El firmado y la publicación se midieron funcionalmente en el lote mixto aislado.
+
+En el ERP local se verificaron la migración V17, la compilación servida y el acceso autenticado de Coordinación y Dirección. Se conservaron los conteos de registros institucionales, libretas y versiones de firma. El ERP local permanece disponible para el piloto del propietario, con cero nuevas publicaciones.
+
+Para revisar en local, abrir **Documentos → Libretas SIAGIE**, elegir carga libre u organizada y seleccionar la modalidad de publicación. En un PDF con tutor pendiente, Dirección debe contrastar el nombre y elegir una versión de firma. Tras completar firmas o autorizaciones, usar **Reanudar pendientes**. Una copia en modalidad confirmada se puede revisar en **Ver PDF firmado** antes de publicarla. Las escrituras de prueba se hicieron con datos sintéticos aislados.

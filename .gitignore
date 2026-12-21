@@ -1,5 +1,6 @@
 .env
 cuentas-iniciales.local.txt
+/docs/firmas/
 **/target/
 **/node_modules/
 **/dist/

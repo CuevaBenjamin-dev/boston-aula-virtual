@@ -5,7 +5,9 @@ import { IconoInstitucional } from './IconoInstitucional'
 
 type Estado = { id: string; sistema: string; accion: string; estado: string; motivo: string }
 
-export function EstadoIntegracion({ sesion, tipo, id, tarjeta = false }: { sesion: Sesion; tipo: 'MATRICULA' | 'ASIGNACION' | 'PERSONA'; id: string; tarjeta?: boolean }) {
+export function EstadoIntegracion({ sesion, tipo, id, tarjeta = false, historialSiagie = false }: {
+  sesion: Sesion; tipo: 'MATRICULA' | 'ASIGNACION' | 'PERSONA'; id: string; tarjeta?: boolean; historialSiagie?: boolean
+}) {
   const [filas, setFilas] = useState<Estado[]>([])
   const [error, setError] = useState('')
   const [cargado, setCargado] = useState(false)
@@ -27,17 +29,21 @@ export function EstadoIntegracion({ sesion, tipo, id, tarjeta = false }: { sesio
     {(['IDENTIDAD', 'AULA'] as const).map(sistema => {
       const f = recientes.find(r => r.sistema === sistema)
       const estado = f?.estado
-      const etiqueta = !f ? (!cargado ? (error ? 'No disponible' : 'Consultando') : 'Sin solicitud') :
+      const sinProyeccion = historialSiagie && sistema === 'AULA' && !f
+      const etiqueta = sinProyeccion ? 'Sin proyección' : !f ? (!cargado ? (error ? 'No disponible' : 'Consultando') : 'Sin solicitud') :
         estado === 'CONFIRMADA' ? 'Confirmada' : estado === 'INTERVENCION' ? 'Requiere intervención' :
         estado === 'ERROR' ? (f.motivo === 'Reintento solicitado' ? 'Reintento solicitado' : 'Error reintentable') :
         estado === 'PROCESANDO' ? 'Procesando' : 'Pendiente de sincronización'
-      const color = estado === 'CONFIRMADA' ? 'confirmada' : estado === 'INTERVENCION' || estado === 'ERROR' && f?.motivo !== 'Reintento solicitado' ? 'incidencia' : f ? 'pendiente' : ''
+      const color = sinProyeccion ? '' : estado === 'CONFIRMADA' ? 'confirmada' : estado === 'INTERVENCION' || estado === 'ERROR' && f?.motivo !== 'Reintento solicitado' ? 'incidencia' : f ? 'pendiente' : ''
       const simbolo = color === 'confirmada' ? 'confirmado' : color === 'incidencia' ? 'alerta' : color === 'pendiente' ? 'pendiente' : 'informacion'
+      const motivo = sinProyeccion ? 'Matrícula histórica incorporada para el expediente documental.'
+        : historialSiagie && estado === 'CONFIRMADA' ? 'Alta o reutilización confirmada. Las cuentas nuevas quedan en resguardo.'
+        : f?.motivo || (cargado ? 'Sin solicitudes externas para este servicio.' : error ? 'Estado no verificado.' : 'Consultando el estado del servicio…')
       return <div className="mat-integracion-fila" key={sistema}>
         <span className="mat-integracion-icono"><IconoInstitucional nombre={sistema === 'IDENTIDAD' ? 'identidad' : 'aula'}/></span>
-        <div className="mat-integracion-texto"><strong>{sistema === 'IDENTIDAD' ? 'Identidad' : 'Aula Virtual'}</strong><small>{f?.motivo || (cargado ? 'Sin solicitudes externas para este servicio.' : error ? 'Estado no verificado.' : 'Consultando el estado del servicio…')}</small></div>
+        <div className="mat-integracion-texto"><strong>{sistema === 'IDENTIDAD' ? 'Identidad' : 'Aula Virtual'}</strong><small>{motivo}</small></div>
         <span className={`mat-integracion-estado ${color}`}><IconoInstitucional nombre={simbolo}/>{etiqueta}</span>
-        {f?.estado === 'INTERVENCION' && !error && <button className="per-secundario mat-integracion-reintento" type="button" onClick={() => void reintentar(f.id)}>Reintentar</button>}
+        {!sinProyeccion && f?.estado === 'INTERVENCION' && !error && <button className="per-secundario mat-integracion-reintento" type="button" onClick={() => void reintentar(f.id)}>Reintentar</button>}
       </div>
     })}
   </div>

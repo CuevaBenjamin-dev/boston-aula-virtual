@@ -1,6 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { erp, tokenCsrf } from '../../shared/api/erp'
 import type { Sesion } from '../../shared/api/sesion'
+import { FirmasDocumentales } from './FirmasDocumentales'
+import { CamposCarga, DetalleProceso, ResumenProceso, estadoLibreta, opcionesLote, useAvances } from './ProcesamientoSiagie'
+import './documentos.css'
 
 const ruta = '/documentos/siagie/lotes'
 const maximo = 50
@@ -22,11 +26,15 @@ type Diagnostico = {
 }
 type Archivo = { posicion: number; estado: string; diagnostico: Diagnostico | null }
 type Resumen = { id: string; cantidad: number; estado: string; creadoEn: string }
-type Lote = Omit<Resumen, 'creadoEn'> & { terminados: number; archivos: Archivo[] }
+type Lote = Omit<Resumen, 'creadoEn'> & { terminados: number; archivos: Archivo[]; modoPublicacion?: string }
 type Configuracion = { habilitado: boolean }
 type Incorporacion = {
   posicion: number; estado: 'INCORPORADO' | 'REVISION'; motivo: string | null
   cuentaEstudiante: string | null; cuentaTutor: string | null
+  vinculos?: {
+    estudianteId: string; matriculaId: string; estadoMatricula: string; nivel: string; grado: number; seccion: string
+    tutor: { id: string; personaId: string | null; nombre: string; tutoriaRegistrada: boolean } | null
+  }
 }
 
 const estadoCuenta: Record<string, string> = {
@@ -78,14 +86,29 @@ async function subir(id: string, posicion: number, archivo: File) {
   if (!respuesta.ok) throw new Error('No se pudo recibir el PDF ' + posicion + ' (' + respuesta.status + ').')
 }
 
-function Detalle({ archivo }: { archivo: Archivo }) {
+function EstadoIncorporacion({ motivo }: { motivo: string | null }) {
+  return <div className="doc-incorporacion">
+    <span className="per-chip">Incorporación completada</span>
+    {motivo && <div className="doc-regularizacion">
+      <b>Datos pendientes de regularización</b>
+      <span>{motivo}</span>
+    </div>}
+  </div>
+}
+
+function Detalle({ archivo, incorporacion }: { archivo: Archivo; incorporacion?: Incorporacion }) {
   const titulo = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titulo.current?.focus() }, [archivo.posicion])
   const diagnostico = archivo.diagnostico
   if (!diagnostico) return null
   const pdf = diagnostico.pdf
+  const vinculos = incorporacion?.vinculos
+  const tutor = vinculos?.tutor
+  const conciliacionOriginal = <dl className="per-datos">{conciliaciones.map(([clave, nombre]) =>
+    <Fragment key={clave}><dt>{nombre}</dt><dd>{etiqueta(diagnostico.conciliacion?.[clave]?.estado ?? 'DATOS_INSUFICIENTES')}</dd></Fragment>)}</dl>
   return <section className="per-panel" aria-labelledby="doc-detalle">
     <div className="per-panel-cabecera"><h3 id="doc-detalle" ref={titulo} tabIndex={-1}>Diagnóstico del PDF {archivo.posicion}</h3></div>
+    {incorporacion && <EstadoIncorporacion motivo={incorporacion.motivo} />}
     {diagnostico.codigo && <p className="per-texto">{etiqueta(diagnostico.codigo)}</p>}
     {diagnostico.posibleDuplicadoDocumental && <p className="per-aviso">Posible duplicado documental con contenido diferente.</p>}
     {diagnostico.metadatosIncompletos && <p className="per-texto">Faltan metadatos para identificar el documento.</p>}
@@ -96,9 +119,26 @@ function Detalle({ archivo }: { archivo: Archivo }) {
           <Fragment key={clave}><dt>{nombre}</dt><dd>{pdf.datos[clave] ?? 'No detectado'}</dd></Fragment>)}</dl>
       </section>
       <section>
-        <h4>Conciliación</h4>
-        <dl className="per-datos">{conciliaciones.map(([clave, nombre]) =>
-          <Fragment key={clave}><dt>{nombre}</dt><dd>{etiqueta(diagnostico.conciliacion?.[clave]?.estado ?? 'DATOS_INSUFICIENTES')}</dd></Fragment>)}</dl>
+        {vinculos ? <>
+          <h4>Registros vinculados</h4>
+          <dl className="per-datos">
+            <dt>Estudiante</dt><dd><Link className="per-volver" to={'/personas/' + vinculos.estudianteId}>Ver ficha del estudiante</Link></dd>
+            <dt>Tutoría</dt><dd>{tutor ? <>
+              <Link className="per-volver" to={tutor.personaId ? '/personas/' + tutor.personaId : '/personas/tutores-siagie/' + tutor.id}>{tutor.nombre}</Link>
+              {!tutor.personaId && ' · Ficha provisional'}
+              {tutor.tutoriaRegistrada && ' · Tutoría registrada'}
+            </> : 'Pendiente de identificación'}</dd>
+            <dt>Sección</dt><dd>{vinculos.nivel === 'PRIMARIA' ? 'Primaria' : 'Secundaria'} · {vinculos.grado}.º {vinculos.seccion}</dd>
+            <dt>Matrícula</dt><dd><Link className="per-volver" to={'/matriculas/' + vinculos.matriculaId}>Ver expediente de matrícula</Link> · {vinculos.estadoMatricula}</dd>
+          </dl>
+          <details className="per-ficha-grupo">
+            <summary>Ver conciliación anterior a la incorporación</summary>
+            {conciliacionOriginal}
+          </details>
+        </> : <>
+          <h4>Conciliación del diagnóstico</h4>
+          {conciliacionOriginal}
+        </>}
         <div className="per-ficha-grupo">
           <h4>Zonas de firma</h4>
           {pdf.firmaDigital && <p className="per-aviso">El PDF tiene una firma digital. Requiere revisión.</p>}
@@ -119,7 +159,7 @@ function Detalle({ archivo }: { archivo: Archivo }) {
   </section>
 }
 
-export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
+function LibretasSiagie({ sesion }: { sesion: Sesion }) {
   const [lote, setLote] = useState<Lote>()
   const [recientes, setRecientes] = useState<Resumen[]>([])
   const [archivos, setArchivos] = useState<File[]>([])
@@ -138,6 +178,9 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
   const estadoLote = lote?.estado
   const recibiendo = estadoLote === 'RECIBIENDO'
   const procesando = estadoLote === 'PROCESANDO'
+  const automatizado = lote?.modoPublicacion != null
+  const baseProceso = automatizado && loteId && estadoLote === 'TERMINADO' ? ruta + '/' + loteId + '/libretas' : undefined
+  const proceso = useAvances(baseProceso, sesion)
   const requiereArchivos = !recibiendo || pendientes.length > 0
   const seleccionValida = recibiendo ? archivos.length === pendientes.length : archivos.length > 0 && archivos.length <= maximo
 
@@ -173,6 +216,16 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
       .catch(e => { if (vigente) setError(String(e)) })
     return () => { vigente = false }
   }, [loteId, estadoLote, sesion])
+
+  const resumenEstados = proceso.datos?.avances.map(a => a.estado).join(',')
+  useEffect(() => {
+    if (!loteId || !baseProceso || resumenEstados === undefined) return
+    let vigente = true
+    erp<Incorporacion[]>(ruta + '/' + loteId + '/incorporaciones', sesion)
+      .then(filas => { if (vigente) setIncorporaciones(filas) })
+      .catch(() => { if (vigente) setError('No se pudieron actualizar las incorporaciones y las cuentas.') })
+    return () => { vigente = false }
+  }, [loteId, baseProceso, resumenEstados, sesion])
 
   async function cambiarConfiguracion() {
     if (!configuracion || ocupado) return
@@ -241,13 +294,14 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault()
     if (cargando || ocupado || procesando || !seleccionValida) return
+    const opciones = opcionesLote(evento.currentTarget)
     setOcupado(true)
     setError('')
     setDetalle(undefined)
     let actual = recibiendo ? lote : undefined
     try {
       if (!actual) {
-        actual = await erp<Lote>(ruta, sesion, 'POST', { cantidad: archivos.length })
+        actual = await erp<Lote>(ruta, sesion, 'POST', { cantidad: archivos.length, ...opciones })
         setLote(actual)
       }
       const porRecibir = actual.archivos.filter(a => a.estado === 'ESPERANDO')
@@ -283,11 +337,12 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
   const archivoActivo = lote?.archivos.find(a => a.posicion === detalle)
   const incorporados = new Map(incorporaciones.map(i => [i.posicion, i]))
   const revisiones = new Map(respuesta.filter(i => i.estado === 'REVISION').map(i => [i.posicion, i.motivo]))
-  const puedeIncorporar = configuracion?.habilitado && estadoLote === 'TERMINADO'
+  const puedeIncorporar = !automatizado && configuracion?.habilitado && estadoLote === 'TERMINADO'
+  const avanceActivo = proceso.datos?.avances.find(a => a.posicion === detalle)
   return <section className="per-pagina" aria-label="Diagnóstico SIAGIE">
     <div className="erp-pagina-titulo"><div>
-      <h2>Diagnóstico SIAGIE</h2>
-      <p>Carga libretas y revisa la identificación, las coincidencias y las zonas de firma.</p>
+      <h2>Libretas SIAGIE</h2>
+      <p>Carga libretas, revisa pendientes y consulta las versiones firmadas.</p>
     </div></div>
     {error && <p className="per-aviso" role="alert">{error}</p>}
     {configuracion && <section className="per-panel" aria-labelledby="doc-config">
@@ -305,6 +360,7 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
     {cargando && <p className="per-texto" role="status">Consultando el lote activo…</p>}
     {!cargando && !procesando && <form className="per-panel" onSubmit={enviar}>
       <div className="per-panel-cabecera"><h3>{recibiendo ? 'Continuar recepción' : 'Cargar PDF'}</h3></div>
+      {!recibiendo && <CamposCarga ocupado={ocupado} />}
       {requiereArchivos && <label className="per-campo">
         <span>{recibiendo ? 'Selecciona los archivos pendientes en el orden indicado' : 'Archivos PDF'}</span>
         <input key={seleccion} type="file" multiple accept=".pdf,application/pdf" disabled={ocupado}
@@ -319,7 +375,7 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
         : 'Hasta 50 archivos por lote y 10 MB por PDF.'}</p>
       {archivos.length > 0 && <p className="per-texto">{archivos.length} seleccionados</p>}
       <div className="per-acciones"><button className="boton-principal" disabled={ocupado || cargando || !seleccionValida}>
-        {ocupado ? 'Enviando…' : recibiendo && !pendientes.length ? 'Iniciar diagnóstico' : 'Cargar y diagnosticar'}
+        {ocupado ? 'Enviando…' : recibiendo && !pendientes.length ? 'Iniciar procesamiento' : 'Cargar libretas'}
       </button></div>
     </form>}
     {!recibiendo && !procesando && recientes.length > 0 && <label className="per-campo">
@@ -334,6 +390,8 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
       <div className="per-panel-cabecera"><h3 id="doc-lote">Progreso del lote</h3><span>{etiqueta(lote.estado)}</span></div>
       <p role="status">{lote.terminados} de {lote.cantidad} revisados</p>
       <progress aria-label="PDF revisados" value={lote.terminados} max={lote.cantidad} />
+      {baseProceso && <ResumenProceso key={baseProceso} base={baseProceso} sesion={sesion}
+        datos={proceso.datos} error={proceso.error} recargar={proceso.recargar} />}
       <p className="per-texto">
         {['REVISION', 'DIAGNOSTICADO', 'DUPLICADO', 'ERROR'].map(estado =>
           lote.archivos.filter(a => a.estado === estado).length + ' · ' + etiqueta(estado)).join(' / ')}
@@ -341,6 +399,8 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
       {respuesta.length > 0 && <p role="status">
         {respuesta.filter(i => i.estado === 'INCORPORADO').length} incorporados · {revisiones.size} requieren revisión
       </p>}
+      {incorporaciones.some(i => i.cuentaEstudiante === 'CONFIRMADA' || i.cuentaTutor === 'CONFIRMADA') &&
+        <p className="per-texto">Identidad confirma el alta o la reutilización. Las cuentas nuevas quedan en resguardo hasta la activación segura.</p>}
       {(incorporaciones.length > 0 || (puedeIncorporar && lote.archivos.some(a => esCandidato(a) && !incorporados.has(a.posicion)))) &&
         <div className="per-acciones">
           {incorporaciones.length > 0 && <button type="button" disabled={ocupado} onClick={() => void actualizarCuentas()}>
@@ -351,26 +411,35 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
               Confirmar incorporación del lote
             </button>}
         </div>}
-      {lote.archivos.map(a => <div className="per-fila" key={a.posicion}>
-        <div>
-          <strong>PDF {a.posicion}</strong><small>{a.posicion === enviando ? 'Cargando' : etiqueta(a.estado)}</small>
-          {revisiones.get(a.posicion) && <small>{revisiones.get(a.posicion)}</small>}
-          {incorporados.has(a.posicion) && <>
-            <small>Incorporado al historial 2026</small>
-            {incorporados.get(a.posicion)?.motivo && <small>{incorporados.get(a.posicion)?.motivo}</small>}
-            {incorporados.get(a.posicion)?.cuentaEstudiante && <small>
-              Cuenta de estudiante · {estadoCuenta[incorporados.get(a.posicion)!.cuentaEstudiante!]}
-            </small>}
-            {incorporados.get(a.posicion)?.cuentaTutor && <small>
-              Cuenta de tutor · {estadoCuenta[incorporados.get(a.posicion)!.cuentaTutor!]}
-            </small>}
-          </>}
+      {lote.archivos.map(a => {
+        const incorporacion = incorporados.get(a.posicion)
+        const avance = proceso.datos?.avances.find(item => item.posicion === a.posicion)
+        return <div className="per-fila" key={a.posicion}>
+          <div>
+            <strong>PDF {a.posicion}</strong>
+            <small>{a.posicion === enviando ? 'Cargando' : (incorporacion ? 'Diagnóstico original · ' : '') + etiqueta(a.estado)}</small>
+            {avance && <small><strong>{estadoLibreta(avance.estado)}</strong>{avance.motivo && ' · ' + avance.motivo}</small>}
+            {revisiones.get(a.posicion) && <small>{revisiones.get(a.posicion)}</small>}
+            {incorporacion && <>
+              <EstadoIncorporacion motivo={incorporacion.motivo} />
+              {incorporacion.cuentaEstudiante && <small>
+                Cuenta de estudiante · {estadoCuenta[incorporacion.cuentaEstudiante]}
+              </small>}
+              {incorporacion.cuentaTutor && <small>
+                Cuenta de tutor · {estadoCuenta[incorporacion.cuentaTutor]}
+              </small>}
+            </>}
+          </div>
+          {a.diagnostico && <button type="button" aria-pressed={detalle === a.posicion}
+            onClick={() => { setDetalle(a.posicion); setAceptarTutor(false) }}>Ver diagnóstico del PDF {a.posicion}</button>}
         </div>
-        {a.diagnostico && <button type="button" aria-pressed={detalle === a.posicion}
-          onClick={() => { setDetalle(a.posicion); setAceptarTutor(false) }}>Ver diagnóstico del PDF {a.posicion}</button>}
-      </div>)}
+      })}
     </section>}
-    {archivoActivo && <Detalle archivo={archivoActivo} />}
+    {archivoActivo && <Detalle archivo={archivoActivo} incorporacion={incorporados.get(archivoActivo.posicion)} />}
+    {baseProceso && avanceActivo && archivoActivo &&
+      <DetalleProceso key={baseProceso + '/' + avanceActivo.posicion} base={baseProceso} avance={avanceActivo}
+        sesion={sesion} recargar={proceso.recargar} zonaTutor={archivoActivo.diagnostico?.pdf?.tutor[0]}
+        zonaDireccion={archivoActivo.diagnostico?.pdf?.direccion[0]} />}
     {puedeIncorporar && archivoActivo && esCandidato(archivoActivo) && !incorporados.has(archivoActivo.posicion) &&
       <section className="per-panel" aria-label={'Incorporación del PDF ' + archivoActivo.posicion}>
         {archivoActivo.diagnostico?.pdf?.datos.tutor && <label>
@@ -384,4 +453,15 @@ export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
         </div>
       </section>}
   </section>
+}
+
+export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
+  const [vista, setVista] = useState<'libretas' | 'firmas'>('libretas')
+  return <div className="per-pagina">
+    <nav className="doc-navegacion" aria-label="Documentos">
+      <button type="button" aria-pressed={vista === 'libretas'} onClick={() => setVista('libretas')}>Libretas SIAGIE</button>
+      <button type="button" aria-pressed={vista === 'firmas'} onClick={() => setVista('firmas')}>Firmas y sellos</button>
+    </nav>
+    {vista === 'libretas' ? <LibretasSiagie sesion={sesion} /> : <FirmasDocumentales sesion={sesion} />}
+  </div>
 }

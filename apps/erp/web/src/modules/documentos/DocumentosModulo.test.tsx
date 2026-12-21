@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { DocumentosModulo } from './DocumentosModulo'
 import type { Sesion } from '../../shared/api/sesion'
 
@@ -52,7 +53,7 @@ it('recupera la recepción, envía solo la posición pendiente y muestra el diag
   fireEvent.change(screen.getByLabelText(/Selecciona los archivos pendientes/), {
     target: { files: [new File(['PDF sintético'], 'ensayo.pdf', { type: 'application/pdf' })] },
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Cargar y diagnosticar' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Cargar libretas' }))
   await waitFor(() => expect(iniciado).toBe(true))
   await act(() => new Promise(resolve => setTimeout(resolve, 1050)))
   await screen.findByText('2 de 2 revisados')
@@ -63,16 +64,51 @@ it('recupera la recepción, envía solo la posición pendiente y muestra el diag
   expect(fetchMock.mock.calls.filter(([, opts]) => opts.method === 'PUT')).toHaveLength(1)
 })
 
+it('envía el ámbito y la cantidad esperada del lote organizado', async () => {
+  document.cookie = 'XSRF-TOKEN=ensayo'
+  const limitado = { id: 'ensayo', estado: 'RECIBIENDO', cantidad: 1, terminados: 0,
+    modoPublicacion: 'CONFIRMADA', archivos: [{ posicion: 1, estado: 'ESPERANDO' }] }
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === base + '/activo') return new Response(null, { status: 204 })
+    if (url === base + '/configuracion-incorporacion') return json({ habilitado: true })
+    if (url === base && init.method === 'GET') return json([])
+    if (url === base && init.method === 'POST') return json(limitado, 201)
+    if (url.endsWith('/archivos/1')) return new Response(null, { status: 204 })
+    if (url.endsWith('/diagnosticar')) return json({ ...limitado, estado: 'PROCESANDO' }, 202)
+    if (url.endsWith('/ensayo')) return json({ ...limitado, estado: 'PROCESANDO' })
+    throw new Error('Solicitud inesperada')
+  })
+  vi.stubGlobal('fetch',fetchMock)
+  render(<DocumentosModulo sesion={sesion} />)
+  fireEvent.change(await screen.findByLabelText('Clasificación'), { target: { value: 'AMBITO' } })
+  fireEvent.change(screen.getByLabelText('Grado'), { target: { value: '2' } })
+  fireEvent.change(screen.getByLabelText('Sección'), { target: { value: 'a' } })
+  fireEvent.change(screen.getByLabelText('Libretas esperadas (opcional)'), { target: { value: '32' } })
+  fireEvent.change(screen.getByLabelText('Archivos PDF'), {
+    target: { files: [new File(['PDF ficticio'], 'ensayo.pdf', { type: 'application/pdf' })] },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Cargar libretas' }))
+  await screen.findByText('Procesando')
+  const alta = fetchMock.mock.calls.find(([url, init]) => url === base && init.method === 'POST')
+  expect(JSON.parse(String(alta?.[1].body))).toEqual({ cantidad: 1, modoPublicacion: 'CONFIRMADA',
+    grupo: { anio: 2026, nivel: 'PRIMARIA', grado: 2, seccion: 'A' }, esperados: 32, correcciones: false })
+})
+
 it('solicita confirmación y recupera la incorporación histórica y su estado de cuenta', async () => {
   document.cookie = 'XSRF-TOKEN=ensayo'
   const confirmacion = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
   vi.stubGlobal('confirm', confirmacion)
   const final = { ...lote, estado: 'TERMINADO', terminados: 2, archivos: [
     { posicion: 1, estado: 'DIAGNOSTICADO', diagnostico: {
+      conciliacion: { estudiante: { estado: 'FALTANTE' } },
       pdf: { datos: { anio: 2026 }, paginas: 1, tutor: [], direccion: [] },
     } },
   ] }
-  const resultado = { posicion: 1, estado: 'INCORPORADO', cuentaEstudiante: 'CONFIRMADA' }
+  const resultado = { posicion: 1, estado: 'INCORPORADO', cuentaEstudiante: 'CONFIRMADA',
+    motivo: 'Fecha de nacimiento pendiente',
+    vinculos: { estudianteId: 'alumno-ficticio', matriculaId: 'expediente-ficticio', estadoMatricula: 'FINALIZADA',
+      nivel: 'PRIMARIA', grado: 1, seccion: 'A',
+      tutor: { id: 'tutor-ficticio', personaId: null, nombre: 'Tutor Ficticio', tutoriaRegistrada: true } } }
   let incorporado = false
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url === base + '/activo') return json(final)
@@ -85,11 +121,20 @@ it('solicita confirmación y recupera la incorporación histórica y su estado d
     }
     throw new Error('Solicitud inesperada')
   }))
-  render(<DocumentosModulo sesion={sesion} />)
+  render(<MemoryRouter><DocumentosModulo sesion={sesion} /></MemoryRouter>)
   const boton = await screen.findByRole('button', { name: 'Confirmar incorporación del lote' })
   fireEvent.click(boton)
   expect(incorporado).toBe(false)
   fireEvent.click(boton)
-  await screen.findByText('Incorporado al historial 2026')
+  await screen.findByText('Incorporación completada')
+  expect(screen.getByText('Datos pendientes de regularización')).toBeTruthy()
+  expect(screen.getByText('Fecha de nacimiento pendiente')).toBeTruthy()
   expect(screen.getByText('Cuenta de estudiante · Confirmada por Identidad')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Ver diagnóstico del PDF 1' }))
+  expect(screen.getByRole('link', { name: 'Ver ficha del estudiante' }).getAttribute('href')).toBe('/personas/alumno-ficticio')
+  expect(screen.getByRole('link', { name: 'Tutor Ficticio' }).getAttribute('href')).toBe('/personas/tutores-siagie/tutor-ficticio')
+  expect(screen.getByRole('link', { name: 'Ver expediente de matrícula' }).getAttribute('href')).toBe('/matriculas/expediente-ficticio')
+  const original = screen.getByText('Ver conciliación anterior a la incorporación').closest('details')
+  expect(original?.open).toBe(false)
+  expect(original?.textContent).toContain('No encontrado')
 })

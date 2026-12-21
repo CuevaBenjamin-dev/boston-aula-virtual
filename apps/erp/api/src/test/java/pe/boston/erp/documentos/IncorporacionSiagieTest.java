@@ -140,7 +140,35 @@ class IncorporacionSiagieTest {
     assertFalse(ENVIOS.values().stream().anyMatch(v -> v.contains(personaCompartida.toString())));
     assertTrue(ENVIOS.containsKey("/api/identidad/integracion/v1/cuentas/"+persona+"/ESTUDIANTE/siagie"));
     mvc.perform(get(ruta+"/incorporaciones").with(coord)).andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].cuentaEstudiante").value("CONFIRMADA"));
+        .andExpect(jsonPath("$[0].cuentaEstudiante").value("CONFIRMADA"))
+        .andExpect(jsonPath("$[0].vinculos.estudianteId").value(persona.toString()))
+        .andExpect(jsonPath("$[0].vinculos.matriculaId").value(historia.toString()))
+        .andExpect(jsonPath("$[0].vinculos.tutor.tutoriaRegistrada").value(true))
+        .andExpect(jsonPath("$[0].vinculos.tutor.personaId").doesNotExist());
+    mvc.perform(get(ruta+"/incorporaciones").with(authentication(actor("otro","DIRECCION"))))
+        .andExpect(status().isNotFound());
+    mvc.perform(get("/api/erp/v1/matriculas/"+historia).with(coord)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.origenSiagie2026").value(true))
+        .andExpect(jsonPath("$.ubicacion.nivel").value("PRIMARIA"))
+        .andExpect(jsonPath("$.ubicacion.grado").value(3))
+        .andExpect(jsonPath("$.ubicacion.nombre").value("H1"));
+    mvc.perform(get("/api/erp/v1/oferta/secciones?anio=2026").with(coord)).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(seccionAbierta.toString()))
+        .andExpect(jsonPath("$[1]").doesNotExist());
+    mvc.perform(get("/api/erp/v1/integracion/estado").param("tipo","MATRICULA").param("id",historia.toString()).with(coord))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].sistema").value("IDENTIDAD"))
+        .andExpect(jsonPath("$[0].estado").value("CONFIRMADA")).andExpect(jsonPath("$[1]").doesNotExist());
+
+    UUID tutor=db.queryForObject("SELECT tutor_id FROM doc_siagie_incorporaciones WHERE lote_id=? AND posicion=1",UUID.class,lote);
+    String tutores="/api/erp/v1/documentos/siagie/tutores-provisionales";
+    mvc.perform(get(tutores).param("buscar","DOCÉNTE UNO").with(coord)).andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control","no-store"))
+        .andExpect(jsonPath("$[0].id").value(tutor.toString()));
+    mvc.perform(get(tutores+"/"+tutor).with(coord)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.tutorias[0].seccion").value("H1"))
+        .andExpect(jsonPath("$.cuenta").value("CONFIRMADA"));
+    mvc.perform(get(tutores+"/"+tutor).with(authentication(actor(ACTOR,"ESTUDIANTE"))))
+        .andExpect(status().isForbidden());
 
     UUID borrador=UUID.randomUUID();
     Map<String,Object> datos=Map.of("personaId",persona,"anio",2027,"seccionId",seccion2027);

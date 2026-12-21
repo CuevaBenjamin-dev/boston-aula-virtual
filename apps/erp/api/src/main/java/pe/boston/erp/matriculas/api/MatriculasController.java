@@ -27,14 +27,14 @@ import pe.boston.erp.plataforma.BusquedaTexto;
 public class MatriculasController {
   public record BorradorEntrada(Map<String,Object> datos) {}
   public record Matricula(UUID id, UUID personaId, Integer anio, UUID seccionId,
-    String estado, Map<String,Object> borrador, String creadoPor, String creadoEn, String confirmadoEn) {}
+    String estado, Map<String,Object> borrador, String creadoPor, String creadoEn, String confirmadoEn,
+    OfertaConsulta.Seccion ubicacion, boolean origenSiagie2026) {}
   public record ResultadoAnio(int anio, int finalizadas) {}
   public record ResumenCierre(int anio, long vigentes) {}
   public record Traslado(UUID seccionId,String motivo) {}
   public record FilaMatricula(UUID id, String estudiante, String documento, Integer anio,
     String seccion, String estado, String creadoEn) {}
   public record PaginaMatriculas(List<FilaMatricula> resultados, long total, int pagina, int tamano) {}
-  private static final String COLUMNAS = "id,persona_id,anio,seccion_id,estado,borrador::text,creado_por,creado_en::text,confirmado_en::text";
   private final JdbcTemplate jdbc;
   private final ObjectMapper json=new ObjectMapper();
   private final PersonasParaMatriculas personas;
@@ -301,14 +301,23 @@ public class MatriculasController {
     return m;
   }
   private Matricula buscar(UUID id,boolean bloquear) {
-    var filas=jdbc.query("SELECT "+COLUMNAS+" FROM mat_matriculas WHERE id=?"+(bloquear?" FOR UPDATE":""),
+    var filas=jdbc.query("""
+      SELECT m.id,m.persona_id,m.anio,m.seccion_id,m.estado,m.borrador::text,m.creado_por,
+        m.creado_en::text,m.confirmado_en::text,s.nivel,s.grado,s.nombre,m.origen_siagie_2026,s.anio
+      FROM mat_matriculas m LEFT JOIN ofe_secciones s ON s.id=m.seccion_id WHERE m.id=?
+      """+(bloquear?" FOR UPDATE OF m":""),
       (r,n)->convertir(r),id);
     return filas.isEmpty()?null:filas.getFirst();
   }
   private Matricula convertir(java.sql.ResultSet r) throws java.sql.SQLException {
-    try { return new Matricula(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,Integer.class),
-      r.getObject(4,UUID.class),r.getString(5),json.readValue(r.getString(6),
-        new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {}),r.getString(7),r.getString(8),r.getString(9)); }
+    try {
+      UUID seccionId=r.getObject(4,UUID.class);
+      Integer anio=r.getObject(3,Integer.class);
+      var ubicacion=seccionId==null?null:new OfertaConsulta.Seccion(seccionId,r.getInt(14),r.getString(10),r.getInt(11),r.getString(12));
+      return new Matricula(r.getObject(1,UUID.class),r.getObject(2,UUID.class),anio,seccionId,
+        r.getString(5),json.readValue(r.getString(6),new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {}),
+        r.getString(7),r.getString(8),r.getString(9),ubicacion,r.getBoolean(13));
+    }
     catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
   }
   private JsonNode validarBorrador(BorradorEntrada entrada) {

@@ -19,9 +19,15 @@ public class IntegracionEstadoController {
       throw new IllegalArgumentException("Tipo de integración inválido");
     return db.query("""
       SELECT id,sistema,accion,estado,motivo,actualizado_en::text FROM erp_solicitudes_externas
-      WHERE entidad_tipo=? AND entidad_id=? ORDER BY creado_en DESC LIMIT 20
+      WHERE (entidad_tipo=? AND entidad_id=?)
+        OR (?='MATRICULA' AND sistema='IDENTIDAD' AND entidad_tipo='SIAGIE_CUENTA' AND id IN (
+          SELECT c.id FROM mat_matriculas m JOIN doc_siagie_cuentas c
+            ON c.persona_id=m.persona_id AND c.tipo='ESTUDIANTE'
+          WHERE m.id=? AND m.origen_siagie_2026
+        ))
+      ORDER BY creado_en DESC LIMIT 20
       """,(r,n)->new Estado(r.getObject(1,UUID.class),r.getString(2),r.getString(3),
-        r.getString(4),r.getString(5),r.getString(6)),tipo,id);
+        r.getString(4),r.getString(5),r.getString(6)),tipo,id,tipo,id);
   }
   @PostMapping("/{id}/reintentar") public void reintentar(@PathVariable UUID id,Authentication auth) {
     AccesoErp.actor(auth);

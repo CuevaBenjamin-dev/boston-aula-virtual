@@ -8,3 +8,8 @@
 - Los estados terminales de un archivo son diagnosticado, requiere revisión, duplicado o error. El lote termina al resolverse todas las posiciones. Que termine no autoriza el alta de registros, el uso de firmas ni la publicación.
 
 La migración no crea tablas del expediente final, tutorías, patrones aprendidos o permisos estudiantiles. La política de retención debe definirse antes de poner el almacén en producción.
+## V17 · procesamiento y ediciones SIAGIE
+
+`doc_siagie_grupos` registra ámbitos reutilizables y su cantidad esperada opcional. `doc_lotes_siagie` guarda la modalidad de publicación y el ámbito declarado. `doc_siagie_proceso` guarda el ámbito detectado, el estado operativo y el siguiente intento por PDF. Los lotes de diagnóstico anteriores conservan su flujo.
+
+`doc_siagie_tutores_confirmados` conserva la correspondencia aprobada entre tutoría y tutor histórico. `doc_siagie_patrones_firma` versiona los ajustes verificados por estructura. `doc_siagie_ediciones` guarda una copia privada por versión, con huella, permisos de firma aplicados y datos de auditoría. La vista `doc_siagie_publicacion_vigente` selecciona la edición publicada más reciente por identificador documental. La vista se consulta desde el ERP y queda disponible para la autorización familiar futura.

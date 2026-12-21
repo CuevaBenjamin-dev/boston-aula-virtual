@@ -27,3 +27,10 @@ La validación previa inspecciona las dimensiones de todas las páginas y limita
 El original y el diagnóstico incluyen datos personales. No se guardan nombres de archivo ni se ofrecen enlaces públicos o endpoints de descarga. Los objetos se direccionan por SHA-256 y se comprueba la integridad al leerlos. La política de retención y purga de cargas vencidas o huérfanas queda pendiente. Los presupuestos internos reducen la carga normal. Ante una futura exposición a entradas no controladas queda pendiente aislar el procesador y limitar CPU, tiempo y memoria externamente.
 
 La imagen local de Documentos aplica V13 sobre V9 para mantener el despliegue acotado. Si se decide incorporar después las migraciones de Asistencia V10–V12, validar ese orden fuera de los datos locales antes de habilitar una aplicación fuera de orden. No reparar ni cambiar el historial aplicado de V13.
+## Procesamiento de libretas y publicación
+
+El trabajador de SIAGIE continúa después del diagnóstico en los lotes con modalidad de publicación. PostgreSQL reserva una posición por turno y serializa las ediciones por huella documental. Las operaciones de identidad preservan el outbox existente. Ante una copia incompleta se revierte la edición y se retira el objeto de esa operación cuando SeaweedFS responde.
+
+PDFBox agrega las imágenes como un flujo adicional. La transformación usa rotación y caja de recorte. Se valida que las marcas queden separadas, en área libre y visibles tras guardar. El render de la copia debe coincidir con el original fuera de los rectángulos de firma. Una revisión válida puede guardar ajustes relativos para estructuras compatibles.
+
+Las rutas `/api/erp/v1/documentos/siagie/lotes/{lote}/libretas` consultan avance, grupos y ediciones, reanudan pendientes y gestionan confirmaciones. Las vistas de página y copias pasan por la autorización del ERP y responden sin caché. Los originales, imágenes de firma y versiones editadas se conservan en SeaweedFS privado.

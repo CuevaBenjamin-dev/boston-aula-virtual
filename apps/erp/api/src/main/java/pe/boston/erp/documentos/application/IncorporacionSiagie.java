@@ -20,6 +20,11 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class IncorporacionSiagie {
   public record Configuracion(boolean habilitado) {}
+  public record TutorVinculado(UUID id, UUID personaId, String nombre, boolean tutoriaRegistrada) {}
+  public record Vinculos(UUID estudianteId, UUID matriculaId, String estadoMatricula,
+      String nivel, int grado, String seccion, TutorVinculado tutor) {}
+  public record Incorporada(int posicion, String estado, String motivo, String cuentaEstudiante,
+      String cuentaTutor, Vinculos vinculos) {}
   public record Resultado(int posicion, String estado, String motivo, String cuentaEstudiante, String cuentaTutor) {}
   private record Nombre(String nombres, String apellidos) {
     String clave() { return DiagnosticoPdf.normalizar(apellidos)+","+DiagnosticoPdf.normalizar(nombres); }
@@ -54,13 +59,18 @@ public class IncorporacionSiagie {
     return configuracion();
   }
 
-  public List<Resultado> resultados(String actor,UUID id) {
+  public List<Incorporada> resultados(String actor,UUID id) {
     comprobarLote(actor,id,false);
     return db.query("""
-        SELECT i.posicion,oe.estado,ot.estado,h.fecha_nacimiento_pendiente,i.tutor_id IS NULL,t.datos_pendientes
+        SELECT i.posicion,oe.estado,ot.estado,h.fecha_nacimiento_pendiente,t.datos_pendientes,
+          i.estudiante_id,m.id,m.estado,s.nivel,s.grado,s.nombre,
+          t.id,t.persona_id,t.nombres||' '||t.apellidos,a.tutor_id IS NOT NULL
         FROM doc_siagie_incorporaciones i
         JOIN doc_siagie_estudiantes h ON h.persona_id=i.estudiante_id
+        JOIN mat_matriculas m ON m.id=i.matricula_id
+        JOIN ofe_secciones s ON s.id=m.seccion_id
         LEFT JOIN doc_siagie_tutores t ON t.id=i.tutor_id
+        LEFT JOIN doc_siagie_tutorias a ON a.seccion_id=s.id AND a.tutor_id=t.id
         LEFT JOIN doc_siagie_cuentas ce ON ce.persona_id=i.estudiante_id AND ce.tipo='ESTUDIANTE'
         LEFT JOIN erp_solicitudes_externas oe ON oe.id=ce.id
         LEFT JOIN doc_siagie_cuentas ct ON ct.persona_id=coalesce(t.persona_id,t.id) AND ct.tipo='DOCENTE'
@@ -69,9 +79,13 @@ public class IncorporacionSiagie {
         """,(r,n)->{
           List<String> faltantes=new ArrayList<>();
           if (r.getBoolean(4)) faltantes.add("Fecha de nacimiento pendiente");
-          if (r.getBoolean(5)) faltantes.add("Tutor pendiente de identificación");
-          if (r.getBoolean(6)) faltantes.add("Datos del tutor pendientes de regularización");
-          return new Resultado(r.getInt(1),"INCORPORADO",String.join(" · ",faltantes),r.getString(2),r.getString(3));
+          UUID tutorId=r.getObject(12,UUID.class);
+          if (tutorId==null) faltantes.add("Tutor pendiente de identificación");
+          if (r.getBoolean(5)) faltantes.add("Datos del tutor pendientes de regularización");
+          var tutor=tutorId==null?null:new TutorVinculado(tutorId,r.getObject(13,UUID.class),r.getString(14),r.getBoolean(15));
+          var vinculos=new Vinculos(r.getObject(6,UUID.class),r.getObject(7,UUID.class),r.getString(8),
+              r.getString(9),r.getInt(10),r.getString(11),tutor);
+          return new Incorporada(r.getInt(1),"INCORPORADO",String.join(" · ",faltantes),r.getString(2),r.getString(3),vinculos);
         },id);
   }
 
@@ -97,7 +111,11 @@ public class IncorporacionSiagie {
     return salida;
   }
 
-  private void incorporar(String actor,UUID id,int posicion,boolean aceptarTutor) {
+  void incorporar(String actor,UUID id,int posicion,boolean aceptarTutor) {
+    incorporar(actor,id,posicion,aceptarTutor,null);
+  }
+
+  void incorporar(String actor,UUID id,int posicion,boolean aceptarTutor,UUID tutorConfirmado) {
     if (!Boolean.TRUE.equals(db.queryForObject(
         "SELECT habilitado FROM doc_siagie_config WHERE id FOR SHARE",Boolean.class)))
       throw conflicto("La incorporación excepcional 2026 está deshabilitada");
@@ -126,7 +144,7 @@ public class IncorporacionSiagie {
     UUID persona=estudiante(id,estudiante,dni,codigo,modular);
     UUID seccion=seccion(actor,nivel,grado,seccionNombre);
     UUID matricula=matricula(actor,persona,seccion);
-    Tutor tutor=tutorNombre==null?null:tutor(actor,seccion,tutorNombre,aceptarTutor);
+    Tutor tutor=tutorNombre==null?null:tutor(actor,seccion,tutorNombre,aceptarTutor,tutorConfirmado);
     db.update("""
         INSERT INTO doc_siagie_incorporaciones(lote_id,posicion,estudiante_id,matricula_id,tutor_id,actor_sub)
         VALUES(?,?,?,?,?,?)
@@ -213,7 +231,7 @@ public class IncorporacionSiagie {
     return matricula;
   }
 
-  private Tutor tutor(String actor,UUID seccion,Nombre nombre,boolean aceptarTutor) {
+  private Tutor tutor(String actor,UUID seccion,Nombre nombre,boolean aceptarTutor,UUID tutorConfirmado) {
     var yaAsignado=db.query("""
         SELECT t.id,t.persona_id,t.nombres,t.apellidos FROM doc_siagie_tutorias a
         JOIN doc_siagie_tutores t ON t.id=a.tutor_id WHERE a.seccion_id=?
@@ -221,9 +239,18 @@ public class IncorporacionSiagie {
         new Nombre(r.getString(3),r.getString(4))),seccion);
     if (!yaAsignado.isEmpty()) {
       var actual=yaAsignado.getFirst();
-      if (!actual.nombre().clave().equals(nombre.clave()))
+      if (!actual.nombre().clave().equals(nombre.clave()) || tutorConfirmado!=null && !tutorConfirmado.equals(actual.id()))
         throw conflicto("La sección ya tiene un tutor SIAGIE distinto");
       return actual;
+    }
+    if (tutorConfirmado!=null) {
+      var vinculados=db.query("""
+          SELECT id,persona_id,nombres,apellidos FROM doc_siagie_tutores WHERE id=? AND clave_nombre=?
+          """,(r,n)->new Tutor(r.getObject(1,UUID.class),r.getObject(2,UUID.class),
+          new Nombre(r.getString(3),r.getString(4))),tutorConfirmado,nombre.clave());
+      if (vinculados.isEmpty()) throw conflicto("El tutor confirmado no coincide con el original");
+      db.update("INSERT INTO doc_siagie_tutorias(seccion_id,tutor_id,actor_sub) VALUES(?,?,?)",seccion,tutorConfirmado,actor);
+      return vinculados.getFirst();
     }
     var provisionales=db.query("SELECT id,persona_id,nombres,apellidos FROM doc_siagie_tutores WHERE clave_nombre=?",
         (r,n)->new Tutor(r.getObject(1,UUID.class),r.getObject(2,UUID.class),

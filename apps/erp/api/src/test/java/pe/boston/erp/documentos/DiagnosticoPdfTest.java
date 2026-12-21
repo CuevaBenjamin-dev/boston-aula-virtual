@@ -86,6 +86,10 @@ class DiagnosticoPdfTest {
   static byte[] ficticio() throws IOException { return ficticio(false); }
 
   private static byte[] ficticio(boolean ocupado) throws IOException {
+    return ficticio(ocupado,"00123456","00000000000001","PRIMERO","A","EJEMPLO FICTICIO","PERSONA FICTICIA");
+  }
+
+  static byte[] ficticio(boolean ocupado,String dni,String codigo,String grado,String seccion,String estudiante,String tutor) throws IOException {
     try (var pdf = new PDDocument(); var salida = new ByteArrayOutputStream()) {
       for (int i=0;i<3;i++) pdf.addPage(new PDPage(PDRectangle.A4));
       try (var c = new PDPageContentStream(pdf,pdf.getPage(0))) {
@@ -93,10 +97,12 @@ class DiagnosticoPdfTest {
         texto(c,100,780,"DRE: Ensayo  UGEL: Ensayo");
         texto(c,100,760,"Nivel: Primaria  0000001-0");
         texto(c,100,740,"Institución educativa: Centro ficticio");
-        texto(c,100,720,"Grado: PRIMERO  Sección: A");
-        texto(c,100,700,"Apellidos y nombres del EJEMPLO FICTICIO estudiante:");
-        texto(c,100,680,"Código del estudiante: 00000000000001  DNI: 00123456");
-        texto(c,100,660,"Apellidos y nombres del docente PERSONA FICTICIA o tutor:");
+        texto(c,100,720,"Grado: "+grado+"  Sección: "+seccion);
+        texto(c,100,700,"Apellidos y nombres del "+estudiante+" estudiante:");
+        texto(c,100,680,"Código del estudiante: "+codigo+"  DNI: "+dni);
+        texto(c,100,660,"Apellidos y nombres del docente "+tutor+" o tutor:");
+        texto(c,100,640,"Fecha de emisión: viernes, 18 de diciembre de 2026");
+        texto(c,100,620,"Versión del SIAGIE: 2026.1");
       }
       try (var c = new PDPageContentStream(pdf,pdf.getPage(1))) {
         texto(c,116,503,"Firma del Docente o Tutor(a)");
