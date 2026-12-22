@@ -270,3 +270,10 @@ Se conservaron los tres SQL y su orden, con versiones V18, V19 y V20. No se edit
 El operador confirmó la recuperación de los nueve contenedores, V18–V20 aplicadas, inventario conservado y una copia privada verificada. Por SSH se comprobó HTTP 200 en ERP, Aula, registro familiar y salud de Identidad. Las rutas de documentos, solicitudes y administración de cuentas rechazaron acceso anónimo con 401. Aula y ERP anunciaron el emisor y retorno OIDC HTTPS correctos y cookies Secure, HttpOnly y SameSite Lax. Quedan pendientes el certificado real de origen, Nginx privado y el recorrido autenticado con autorización documental.
 
 El volumen existente de SeaweedFS se declara externo por su nombre actual. El cambio de Compose evita reclamar como propio un volumen aprovisionado fuera de Compose. El temporizador de respaldo aún no está instalado en el VPS y quedó preparado junto con la solicitud del certificado para ejecución con sudo. GitHub Actions publicó las imágenes y manifiestos de instalación y de recuperación; el entorno de despliegue no contiene todavía credenciales ni variables SSH. Cloudflare requiere reconexión. El acceso público permanece cerrado.
+
+
+### Certificado de origen y conexión de GitHub Actions
+
+El temporizador de respaldos está activo y el CSR del VPS pasó la validación de firma. El operador confirmó que se conservó el volumen existente de SeaweedFS y se verificó el respaldo previo. Cloudflare sigue pidiendo reconexión. El certificado, DNS y validación autenticada quedan pendientes; continúa cerrado el acceso público.
+
+El entorno GitHub de BBS contiene una clave SSH dedicada y la huella del VPS. Se añadió la verificación manual sin despliegue. El instalador preparado necesita sudo para autorizar la clave con comando forzado y limitar su uso a verificar o desplegar BBS. La primera comprobación desde Actions queda pendiente de esa autorización en el VPS.

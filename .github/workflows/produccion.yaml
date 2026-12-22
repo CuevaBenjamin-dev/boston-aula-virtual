@@ -7,6 +7,10 @@ on:
         type: choice
         options: [todos, identidad, api-erp, api-aula, erp-web, frontend]
         default: todos
+      solo_verificar:
+        description: Verificar el acceso SSH de BBS sin actualizar servicios
+        type: boolean
+        default: false
       solo_imagenes:
         description: Publicar imágenes y manifiesto para la instalación inicial sin conectar al VPS
         type: boolean
@@ -38,6 +42,7 @@ jobs:
         with:
           node-version: '24'
       - name: Verificar y publicar imágenes
+        if: ${{ !inputs.solo_verificar }}
         env:
           COMPONENTE: ${{ inputs.componente }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -65,17 +70,19 @@ jobs:
           done
           test -s "$RUNNER_TEMP/imagenes-bbs"
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.solo_verificar }}
         with:
           name: imagenes-bbs-${{ github.sha }}
           path: ${{ runner.temp }}/imagenes-bbs
       - name: Aplicar los digests autorizados en el VPS
-        if: ${{ !inputs.solo_imagenes }}
+        if: ${{ inputs.solo_verificar || !inputs.solo_imagenes }}
         env:
           SSH_KEY: ${{ secrets.BBS_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.BBS_SSH_KNOWN_HOSTS }}
-          SSH_HOST: ${{ vars.BBS_SSH_HOST }}
+          SSH_HOST: ${{ secrets.BBS_SSH_HOST }}
           SSH_USER: ${{ vars.BBS_SSH_USER }}
           MIGRACIONES: ${{ inputs.migraciones }}
+          SOLO_VERIFICAR: ${{ inputs.solo_verificar }}
         run: |
           set -euo pipefail
           test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS"
@@ -87,6 +94,10 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$tmp/known_hosts"
           autorizar=no
           if [[ $MIGRACIONES == true ]]; then autorizar=yes; fi
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-            -o UserKnownHostsFile="$tmp/known_hosts" -i "$tmp/id" "$SSH_USER@$SSH_HOST" \
-            sudo -n /opt/sistema-bbs/desplegar.sh "$autorizar" "$GITHUB_SHA" < "$RUNNER_TEMP/imagenes-bbs"
+          conexion=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes
+            -o ConnectTimeout=15 -o UserKnownHostsFile="$tmp/known_hosts" -i "$tmp/id" "$SSH_USER@$SSH_HOST")
+          if [[ $SOLO_VERIFICAR == true ]]; then
+            "${conexion[@]}" bbs-verificar
+          else
+            "${conexion[@]}" sudo -n /opt/sistema-bbs/desplegar.sh "$autorizar" "$GITHUB_SHA" < "$RUNNER_TEMP/imagenes-bbs"
+          fi
