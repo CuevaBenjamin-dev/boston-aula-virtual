@@ -36,4 +36,5 @@ for servicio in identidad api-erp api-aula frontend erp-web; do
   printf '%s_IMAGE=%s\n%s_COMMIT=%s\n' "${claves[$servicio]}" "${imagenes[$servicio]}" "${claves[$servicio]}" "$commit" >> version.env
 done
 docker compose --env-file privado/sistema.env --env-file version.env config --quiet
+docker volume create sistema-bbs_s3_data >/dev/null
 echo 'Infraestructura BBS preparada. Restaura el respaldo antes de iniciar sus API.'

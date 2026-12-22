@@ -2,7 +2,7 @@
 
 ## Alcance
 
-Proyecto Compose `sistema-bbs` en `/opt/sistema-bbs`, con PostgreSQL y SeaweedFS exclusivos y sin puertos externos propios. Nginx frontal termina HTTPS. Caddy enruta dentro del proyecto.
+Proyecto Compose `sistema-bbs` en `/opt/sistema-bbs`, con PostgreSQL y SeaweedFS exclusivos y sin puertos externos propios. Nginx frontal termina HTTPS. Caddy enruta dentro del proyecto. El volumen `sistema-bbs_s3_data` se aprovisiona una vez y Compose lo monta como externo. Una actualización ordinaria conserva ese mismo volumen.
 
 | Servicio | URL | Destino Nginx |
 |---|---|---|

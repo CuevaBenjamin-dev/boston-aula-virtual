@@ -13,7 +13,7 @@ for servicio in identidad api-erp api-aula seaweedfs; do
 done
 "${compose[@]}" up -d --wait postgres
 docker image inspect alpine:3.22 >/dev/null 2>&1 || docker pull alpine:3.22 >/dev/null
-docker volume inspect sistema-bbs_s3_data >/dev/null 2>&1 || docker volume create sistema-bbs_s3_data >/dev/null
+docker volume inspect sistema-bbs_s3_data >/dev/null
 s3=(docker run --rm --network none --mount type=volume,source=sistema-bbs_s3_data,target=/data)
 "${s3[@]}" alpine:3.22 sh -c 'test -z "$(ls -A /data)"'
 bases=(identidad_boston erp_boston_nuevo aula_boston)

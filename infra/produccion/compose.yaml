@@ -146,3 +146,5 @@ services:
 volumes:
   pg_data:
   s3_data:
+    name: sistema-bbs_s3_data
+    external: true
