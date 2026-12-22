@@ -277,3 +277,17 @@ El volumen existente de SeaweedFS se declara externo por su nombre actual. El ca
 El temporizador de respaldos está activo y el CSR del VPS pasó la validación de firma. El operador confirmó que se conservó el volumen existente de SeaweedFS y se verificó el respaldo previo. Cloudflare sigue pidiendo reconexión. El certificado, DNS y validación autenticada quedan pendientes; continúa cerrado el acceso público.
 
 El entorno GitHub de BBS contiene una clave SSH dedicada y la huella del VPS. Se añadió la verificación manual sin despliegue. El instalador preparado necesita sudo para autorizar la clave con comando forzado y limitar su uso a verificar o desplegar BBS. La primera comprobación desde Actions queda pendiente de esa autorización en el VPS.
+
+
+### Validación TLS privada y DNS de Sistema BBS
+
+Después de la instalación, la primera sonda del ERP reportó un SAN distinto. La revisión posterior por SSH confirmó que los tres virtual hosts sirven por SNI la misma hoja emitida por Cloudflare Origin CA para ERP, Aula e Identidad. Los tres nombres pasan la validación de cadena y nombre en loopback, con HTTP 200, y la IP de origen devuelve 403 para cada virtual host. La recarga de Nginx se completa de forma asíncrona, lo que es compatible con el error transitorio. El instalador local ahora espera a que Nginx presente la huella esperada para cada SNI antes de declarar éxito.
+
+Luego de verificar el bloqueo se crearon únicamente los tres registros A proxied de BBS. Desde el exterior, los tres certificados de borde validan y las peticiones reciben 403 con el bloqueo vigente. La regla de Full (strict) se mantiene limitada a BBS. Por HTTPS privado se aceptaron las credenciales temporales autorizadas de Coordinación y de un estudiante y se comprobó el paso obligatorio de cambio inicial. Quedan pendientes las operaciones posteriores al cambio, incluida la descarga autenticada. Se conserva la pausa de GitHub Actions.
+
+
+### Última validación privada antes de apertura
+
+El temporizador productivo está habilitado para las 03:15 UTC. Al revisar el VPS todavía no había una primera ejecución automática registrada. El respaldo privado de recuperación ya se había verificado. Para cerrar la validación se preparó un recorrido asistido por SSH que contrasta los seis recuentos vivos, ejercita la misma unidad de respaldo programada y verifica salud. Las pruebas de login, cambio inicial, permisos, cierre federado y PDF propio o ajeno requieren las credenciales introducidas directamente en el VPS por operadores autorizados. Las solicitudes se consultan en solo lectura. No se crean cuentas ni expedientes de prueba ni se cambia una contraseña real fuera del flujo normal del titular.
+
+La instalación sigue restringida a loopback. La confirmación de preparación para apertura depende del resultado del recorrido autenticado y del respaldo; el acceso público se habilitará únicamente con autorización expresa. El despliegue manual de GitHub Actions sigue postergado.
