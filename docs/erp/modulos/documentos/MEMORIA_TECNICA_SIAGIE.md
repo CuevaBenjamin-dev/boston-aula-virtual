@@ -291,3 +291,26 @@ Luego de verificar el bloqueo se crearon únicamente los tres registros A proxie
 El temporizador productivo está habilitado para las 03:15 UTC. Al revisar el VPS todavía no había una primera ejecución automática registrada. El respaldo privado de recuperación ya se había verificado. Para cerrar la validación se preparó un recorrido asistido por SSH que contrasta los seis recuentos vivos, ejercita la misma unidad de respaldo programada y verifica salud. Las pruebas de login, cambio inicial, permisos, cierre federado y PDF propio o ajeno requieren las credenciales introducidas directamente en el VPS por operadores autorizados. Las solicitudes se consultan en solo lectura. No se crean cuentas ni expedientes de prueba ni se cambia una contraseña real fuera del flujo normal del titular.
 
 La instalación sigue restringida a loopback. La confirmación de preparación para apertura depende del resultado del recorrido autenticado y del respaldo; el acceso público se habilitará únicamente con autorización expresa. El despliegue manual de GitHub Actions sigue postergado.
+
+
+### Trazado del primer acceso estudiantil
+
+El diagnóstico productivo confirmó una cuenta habilitada, sin resguardo ni bloqueo, con cambio inicial pendiente y temporal coincidente. Una traza por HTTPS privado de la misma cuenta siguió Aula, el autorizador OIDC y el formulario de Identidad. El formulario entregó CSRF y la sesión usó una cookie segura. Identidad aceptó el POST y condujo a cambio inicial con HTTP 200. Se cerró esa sesión sin cambiar la contraseña.
+
+El rechazo anterior no se reprodujo. El verificador antiguo agrupaba los errores de HTTP y de navegación en un mismo mensaje. Se preparó una consulta histórica de solo lectura y una prueba privada exclusiva para el estudiante, que conserva el destino HTTP al informar un fallo y permite al titular elegir su nueva contraseña antes de comprobar vista, descarga propia y cierre. No se realizaron cambios a la aplicación ni restablecimientos. El acceso público y el despliegue por Actions siguen pendientes.
+
+
+### Resultado de la aceptación privada
+
+El operador confirmó en producción el cambio inicial del estudiante, el inicio de sesión con la nueva contraseña, la visualización y descarga de la libreta propia con contenido idéntico y el cierre federado. Coordinación ya había validado el ingreso, la consulta de solicitudes familiares, la restricción de Administración de cuentas y el cierre. El inventario conservado fue de 122 cuentas, 111 matrículas, 111 publicaciones, 118 ediciones, 13 imágenes y una solicitud familiar. Los tres nombres tienen DNS y HTTPS válidos con Full (strict) para BBS.
+
+Por SSH se verificó la última ejecución exitosa de la unidad de respaldo a las 21:43:58 UTC y el temporizador activo a las 03:15 UTC. La primera activación automática sigue pendiente y usa la misma unidad ya ejecutada con éxito. La auditoría histórica no atribuyó el rechazo inicial a la cuenta estudiantil validada. Se mantiene el bloqueo en Nginx, con permiso solo para loopback.
+
+Queda una comprobación de aceptación antes de recomendar la apertura: confirmar en producción que una sesión estudiantil autenticada recibe una denegación al solicitar una libreta de otro titular. El control pasó en una prueba aislada previa. La vista y descarga propias quedan aceptadas y no requieren repetición. La apertura exige autorización expresa. El despliegue por GitHub Actions sigue postergado.
+
+
+### Apertura pública autorizada
+
+El propietario autorizó y ejecutó la apertura de BBS. La verificación externa independiente confirmó HTTP 200, HTML y validación TLS en Aula, ERP e Identidad (login). Nginx permanece activo. La comprobación de coexistencia dio HTTP 401 en la ruta protegida de Valana y HTTP 200 en Moodle de prueba y el sitio bostonbbs.com. La URL boston.edu.pe respondió 403 y su upstream 4321 rechazó la conexión desde el VPS; test.boston.edu.pe no resolvió y el dominio raíz eliascapellan.edu.pe respondió 404. Esas sondas no confirman esos sitios y no se modificaron sus configuraciones ni servicios.
+
+Se verificaron únicamente las páginas de acceso tras la apertura. La ejecución automática inicial del respaldo y la prueba productiva de rechazo de una libreta ajena conservan su estado previo. El despliegue de GitHub Actions sigue postergado.
