@@ -104,7 +104,7 @@ El acceso de Dirección puede recuperarse desde **Usuarios y accesos** del Aula 
 
 El propietario aceptó el firmado de las 17 libretas de 5.º A de Primaria. PostgreSQL confirma 17 publicaciones vigentes en modalidad confirmada y el listado privado de SeaweedFS confirma la presencia de las 17 copias. Identidad confirma las 17 cuentas estudiantiles y una cuenta de tutora. Las 18 permanecen deshabilitadas en resguardo, con cambio obligatorio. Los 17 usuarios estudiantiles coinciden con el DNI de su libreta. La verificación operativa se efectuó por consultas de solo lectura.
 
-Tras la confirmación del propietario en v1.37, Dirección registró y verificó los tres PNG privados con vigencia documental 2026. **Rocío Rodríguez** cubre 1.º de Primaria, todas las secciones. **Milagros Quiroz** cubre 6.º de Primaria, todas las secciones. **Víctor Ruiz** cubre 1.º A de Secundaria. Las tres firmas quedan pendientes de conciliación y autorización por ámbito al incorporar las libretas correspondientes. El inventario local suma 13 imágenes registradas y 12 ámbitos de tutoría.
+Tras la confirmación del propietario en v1.37, Dirección registró y verificó los tres PNG privados con vigencia documental 2026. Los ámbitos cubiertos son 1.º de Primaria y 6.º de Primaria, en todas sus secciones, y 1.º A de Secundaria. Las tres firmas quedan pendientes de conciliación y autorización por ámbito al incorporar las libretas correspondientes. El inventario local suma 13 imágenes registradas y 12 ámbitos de tutoría.
 
 ## Incremento 4 · acceso documental y administración de cuentas
 
