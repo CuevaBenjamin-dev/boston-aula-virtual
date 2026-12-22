@@ -1,0 +1,2 @@
+*.sh text eol=lf
+infra/produccion/** text=auto eol=lf
