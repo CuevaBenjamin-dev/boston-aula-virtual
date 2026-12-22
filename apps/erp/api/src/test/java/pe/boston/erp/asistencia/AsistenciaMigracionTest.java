@@ -12,12 +12,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 class AsistenciaMigracionTest {
-  @Test void actualizaV9ConHechosYAdjuntosExistentesSinPerderlos() {
+  @Test void actualizaV17ConHechosYAdjuntosExistentesSinPerderlos() {
     try (var postgres=new PostgreSQLContainer("postgres:18.6-alpine")) {
       postgres.start();
       var origen=new DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword());
       Flyway.configure().dataSource(origen).locations("classpath:db/migration")
-        .target(MigrationVersion.fromVersion("9")).load().migrate();
+        .target(MigrationVersion.fromVersion("17")).load().migrate();
       var db=new JdbcTemplate(origen);
       UUID seccion=UUID.randomUUID(),persona=UUID.randomUUID(),matricula=UUID.randomUUID();
       UUID registro=UUID.randomUUID(),justificacion=UUID.randomUUID(),adjunto=UUID.randomUUID();
@@ -37,8 +37,10 @@ class AsistenciaMigracionTest {
       db.update("INSERT INTO ast_excepciones(id,fecha,lectivo,motivo,actor_sub) VALUES(gen_random_uuid(),'2027-03-03',false,'Suspensión','coord')");
       });
 
-      Flyway.configure().dataSource(origen).locations("classpath:db/migration").load().migrate();
-      assertEquals(12,db.queryForObject("SELECT max(version::integer) FROM flyway_schema_history",Integer.class));
+      var flyway=Flyway.configure().dataSource(origen).locations("classpath:db/migration").load();
+      assertEquals(3,flyway.migrate().migrationsExecuted);
+      flyway.validate();
+      assertEquals(20,db.queryForObject("SELECT max(version::integer) FROM flyway_schema_history",Integer.class));
       assertEquals("docente",db.queryForObject("SELECT actor_sub FROM ast_borradores WHERE persona_id=?",String.class,persona));
       assertEquals("FALTA",db.queryForObject("SELECT marca FROM ast_registros WHERE id=?",String.class,registro));
       assertEquals("APROBADA",db.queryForObject("SELECT estado FROM ast_justificaciones WHERE id=?",String.class,justificacion));

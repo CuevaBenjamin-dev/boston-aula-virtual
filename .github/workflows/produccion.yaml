@@ -50,7 +50,7 @@ jobs:
             [[ $COMPONENTE == todos || $COMPONENTE == "$candidato" ]] || continue
             case "$candidato" in
               identidad) ruta=services/identidad; mvn -B -ntp -f "$ruta/pom.xml" test ;;
-              api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" -Dtest=ArquitecturaModularTest,SolicitudesAccesoControllerTest test ;;
+              api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" -Dtest=ArquitecturaModularTest,AsistenciaMigracionTest,SolicitudesAccesoControllerTest test ;;
               api-aula) ruta=apps/aula/api; mvn -B -ntp -f "$ruta/pom.xml" test ;;
               erp-web) ruta=apps/erp/web; npm ci --prefix "$ruta"; npm run build --prefix "$ruta" ;;
               frontend) ruta=apps/aula/web; npm ci --prefix "$ruta"; npm run test --prefix "$ruta"; npm run build --prefix "$ruta" ;;

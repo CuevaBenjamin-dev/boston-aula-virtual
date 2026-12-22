@@ -3,8 +3,17 @@ set -Eeuo pipefail
 umask 077
 cd /opt/sistema-bbs
 [[ $EUID == 0 ]] || exit 1
+bloqueo_heredado=no
+dejar_detenido=no
+for opcion in "$@"; do
+  case "$opcion" in
+    --bloqueo-heredado) bloqueo_heredado=yes ;;
+    --dejar-detenido) dejar_detenido=yes ;;
+    *) echo "Opción de respaldo no reconocida."; exit 1 ;;
+  esac
+done
 exec 9>privado/operacion.lock
-if [[ ${1:-} != --bloqueo-heredado ]]; then flock -n 9; fi
+if [[ $bloqueo_heredado == no ]]; then flock -n 9; fi
 compose=(docker compose --env-file privado/sistema.env --env-file version.env)
 [[ $( "${compose[@]}" ps --status running -q postgres ) ]] || exit 1
 destino="privado/respaldos/$(date -u +%Y%m%dT%H%M%SZ)"
@@ -15,7 +24,7 @@ reanudar() {
   "${compose[@]}" up -d --no-deps --wait --wait-timeout 240 seaweedfs identidad api-erp api-aula erp-web frontend erp-proxy proxy || status=1
   exit "$status"
 }
-trap reanudar EXIT
+if [[ $dejar_detenido == no ]]; then trap reanudar EXIT; fi
 
 # Prepara la imagen auxiliar antes de pausar las escrituras de BBS.
 docker image inspect alpine:3.22 >/dev/null 2>&1 || docker pull alpine:3.22 >/dev/null

@@ -256,3 +256,10 @@ Pasaron las 18 pruebas de Identidad. Se verificó desde el ERP local que Identid
 El repositorio define un Compose exclusivo de producción, parametriza orígenes y retornos OIDC y prepara un flujo manual de publicación y despliegue por digests. La migración inicial usa instantáneas de las tres bases y SeaweedFS, con comparación privada de recuentos y huellas. Las actualizaciones ordinarias operan sobre el almacenamiento del VPS y requieren respaldo previo si hay migraciones nuevas.
 
 Por SSH se comprobaron 4 vCPU, 13 GiB de RAM disponibles, 173 GB libres, Nginx activo y los tres puertos de BBS disponibles. El usuario SSH requiere autenticación interactiva para sudo. Los subdominios aún no resuelven y Cloudflare requiere reconectar la cuenta. La migración, la instalación, DNS y TLS y la validación de apertura siguen pendientes. [Operación de producción](../../../operacion/PRODUCCION.md).
+
+
+### Recuperación del arranque ERP tras la restauración inicial
+
+El historial del ERP local y de la copia restaurada contiene V1–V9 y V13–V17. El inventario de restauración incluye ese historial y la copia del VPS coincide con el respaldo de origen. Los SQL de Asistencia V10–V12 se probaron en bases desechables y quedaron pendientes en las bases persistentes. El esquema conserva la clave de borrador sin actor, carece del historial de decisiones y mantiene el límite de adjuntos de 2 MB. Flyway rechazó las tres versiones inferiores a V17 al arrancar con la primera imagen de producción.
+
+Se conservaron los tres SQL y su orden, con versiones V18, V19 y V20. No se editaron migraciones aplicadas ni filas del historial. Las pruebas focalizadas de migración y arquitectura pasaron. En una copia aislada del ERP real, Flyway añadió las tres versiones, respetó el historial anterior y la API respondió saludable. El inventario confirmó 111 matrículas, 111 publicaciones, 118 ediciones y 13 imágenes. La aplicación en el VPS requiere verificar el historial vivo, respaldar el estado previo y desplegar la imagen corregida con acceso público cerrado.
