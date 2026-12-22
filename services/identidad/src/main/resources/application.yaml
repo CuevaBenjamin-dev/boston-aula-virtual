@@ -1,5 +1,6 @@
 server:
   port: 9000
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
   servlet:
     session:
       timeout: 2147483647s
@@ -12,7 +13,7 @@ spring:
   application:
     name: identidad-boston
   session:
-    timeout: 2147483647s
+    timeout: ${BOSTON_IDENTIDAD_SESSION_TIMEOUT:2147483647s}
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/identidad_boston}
     username: ${SPRING_DATASOURCE_USERNAME:boston}

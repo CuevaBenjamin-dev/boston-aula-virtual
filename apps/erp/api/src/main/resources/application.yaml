@@ -1,5 +1,6 @@
 server:
   port: 8080
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
   servlet:
     session:
       timeout: ${BOSTON_ERP_SESSION_TIMEOUT:12h}
@@ -35,11 +36,11 @@ spring:
             client-secret: ${BOSTON_ERP_WEB_SECRET:cambiar-local-erp-web}
             client-authentication-method: client_secret_basic
             authorization-grant-type: authorization_code
-            redirect-uri: http://127.0.0.1:8089/login/oauth2/code/boston-erp
+            redirect-uri: ${BOSTON_ERP_PUBLIC_URL:http://127.0.0.1:8089}/login/oauth2/code/boston-erp
             scope: openid,profile
         provider:
           boston:
-            authorization-uri: http://127.0.0.1:9000/oauth2/authorize
+            authorization-uri: ${BOSTON_ERP_AUTH_PUBLIC_URL:http://127.0.0.1:9000}/oauth2/authorize
             token-uri: ${BOSTON_TOKEN_URI:http://localhost:9000/oauth2/token}
             jwk-set-uri: ${BOSTON_JWKS_URI:http://localhost:9000/oauth2/jwks}
             user-info-uri: http://identidad:9000/userinfo

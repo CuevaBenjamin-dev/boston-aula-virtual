@@ -1,0 +1,32 @@
+# Producción de Sistema BBS
+
+## Alcance
+
+Proyecto Compose `sistema-bbs` en `/opt/sistema-bbs`, con PostgreSQL y SeaweedFS exclusivos y sin puertos externos propios. Nginx frontal termina HTTPS. Caddy enruta dentro del proyecto.
+
+| Servicio | URL | Destino Nginx |
+|---|---|---|
+| Aula Virtual | https://aula.bostonbbs.com | 127.0.0.1:8088 |
+| ERP | https://erp.bostonbbs.com | 127.0.0.1:8089 |
+| Identidad | https://identidad.bostonbbs.com | 127.0.0.1:9000 |
+
+OIDC usa retornos públicos exactos. Las cookies se limitan a HTTPS, SameSite Lax y 12 horas. Los recursos versionados se pueden almacenar un año. HTML se revalida. Sesiones, autenticación, API y objetos privados se excluyen de caché.
+
+## Instalación inicial
+
+1. En GitHub ejecutar **Desplegar Sistema BBS en producción** desde `main`, con **todos** y **solo_imagenes**. Descargar el artefacto `imagenes-bbs-<sha>` y conservar el SHA completo. Dar al Docker del VPS acceso de lectura a GHCR por un canal privado si lo requiere el registro.
+2. Transferir solo `infra/produccion` de ese commit y el manifiesto a una carpeta privada del VPS. Desde dicha carpeta ejecutar `sudo bash ./instalar.sh SHA_COMPLETO ./imagenes-bbs`. Prepara los archivos root-owned de BBS y genera secretos independientes en `privado/sistema.env`.
+3. En la raíz del repositorio local ejecutar `python infra/produccion/exportar-local.py` durante la ventana de traslado. Pausa únicamente BBS, captura las tres bases y SeaweedFS y restablece los servicios locales. Transferir por SSH la copia verificada a un directorio privado del VPS. Ejecutar `sudo /opt/sistema-bbs/restaurar-inicial.sh /ruta/privada/de/la/copia`. Solo acepta bases y volumen vacíos. Contrasta inventarios de tablas y archivos, conserva contraseñas y aparta las sesiones y las llaves OIDC de origen.
+4. Desde `/opt/sistema-bbs`, ejecutar `sudo docker compose --env-file privado/sistema.env --env-file version.env up -d --wait --wait-timeout 240` y `sudo ./salud.sh`. Verificar los recuentos y consumo del proyecto.
+5. Instalar una cadena TLS válida en `privado/tls/origen.pem` y la clave correspondiente en `privado/tls/origen.key` con modo 0600. Debe cubrir los tres nombres. Ejecutar `sudo bash ./instalar-nginx.sh` desde la carpeta de instalación. Añade solo el sitio y el fragmento BBS, valida antes de recargar y habilita acceso previo solo en loopback.
+6. Validar desde el VPS o por un túnel SSH el certificado, OIDC, cambio obligatorio, cierre de sesión, roles, registro familiar y documentos. Comprobar visualización y descarga del documento propio y rechazo a terceros con una sesión autorizada. Comparar inventarios y verificar los servicios preexistentes. Evitar registros ficticios persistentes.
+7. Crear en Cloudflare exclusivamente los tres A proxied. Si la zona ya usa Full (strict), conservarlo. De lo contrario, aplicar `strict` con una regla SSL limitada a los hosts de BBS. Excluir de caché todas las rutas salvo estáticos versionados y comprobar la precedencia frente a las reglas existentes. Tras la aceptación, retirar el bloqueo solo de `/etc/nginx/snippets/sistema-bbs-acceso.conf`, validar con `sudo nginx -t` y recargar. Comprobar las tres URLs y cabeceras desde el exterior. [Cloudflare Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) · [SSL por host](https://developers.cloudflare.com/rules/configuration-rules/settings/#ssl).
+8. Instalar `sistema-bbs-respaldo.service` y `sistema-bbs-respaldo.timer` en `/etc/systemd/system/`. Aplicar `sudo systemctl daemon-reload` y `sudo systemctl enable --now sistema-bbs-respaldo.timer`. Verificar con `systemctl list-timers sistema-bbs-respaldo.timer`. El respaldo diario de las 03:15 pausa únicamente BBS, conserva 30 días verificados y requiere otra copia privada ante pérdida del VPS.
+
+## Actualizaciones y recuperación
+
+1. Desarrollar en local, ejecutar las pruebas de los componentes afectados e integrar el commit revisado en `main`. El push ejecuta CI.
+2. En **Actions → Desplegar Sistema BBS en producción → Run workflow**, seleccionar `main` y **todos** o un componente compatible. Dejar **solo_imagenes** desmarcado y marcar **migraciones** solo después de revisar y autorizar los cambios de esquema. [Ejecución manual en GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+3. Configurar el entorno GitHub `bbs-produccion` con variables `BBS_SSH_HOST`, `BBS_SSH_USER` y secretos `BBS_SSH_PRIVATE_KEY`, `BBS_SSH_KNOWN_HOSTS`. Usar una clave de automatización dedicada y la huella SSH verificada. La única autorización sudo de automatización necesaria es el script root-owned `/opt/sistema-bbs/desplegar.sh`. Los cambios de infraestructura requieren instalación administrativa por separado.
+4. El workflow publica imágenes con el SHA de Git, aplica digests a los servicios seleccionados y comprueba salud. Ante migraciones nuevas exige autorización y respaldo. Utiliza los volúmenes de producción. Si falla, revierte las imágenes solo si pudo comprobar que Flyway conserva el mismo esquema.
+5. Consultar `/opt/sistema-bbs/version.env` para ver el commit y digest de cada servicio. Las versiones previas quedan en `privado/versiones`. Para revertir un componente compatible, preparar una línea `servicio sha256:digest_anterior` y ejecutar `sudo /opt/sistema-bbs/desplegar.sh no SHA_ANTERIOR < manifiesto`. Si el esquema cambió, preparar una corrección hacia adelante o ensayar la restauración en volúmenes aislados y autorizar el corte. Verificar el manifiesto SHA-256 de la copia privada antes de restaurar.

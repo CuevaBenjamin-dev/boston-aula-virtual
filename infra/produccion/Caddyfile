@@ -1,0 +1,43 @@
+{
+  servers {
+    trusted_proxies static private_ranges
+  }
+}
+
+:80 {
+  @s3 {
+    path /aula-privada/*
+    method GET HEAD PUT
+    query X-Amz-Signature=*
+  }
+  handle @s3 {
+    header >Cache-Control "private, no-store"
+    reverse_proxy seaweedfs:8333 {
+      header_up Host {http.request.host}
+    }
+  }
+  handle /aula-privada/* {
+    respond 403
+  }
+  handle /api/identidad/familiar/* {
+    header >Cache-Control "private, no-store"
+    request_body {
+      max_size 16KB
+    }
+    reverse_proxy identidad:9000
+  }
+  @aplicacion path /api/* /oauth2/* /login/* /logout
+  handle @aplicacion {
+    header >Cache-Control "private, no-store"
+    reverse_proxy api-aula:8080
+  }
+  @versionados path_regexp versionados ^/assets/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$
+  handle @versionados {
+    header Cache-Control "public, max-age=31536000, immutable"
+    reverse_proxy frontend:80
+  }
+  handle {
+    header Cache-Control "no-cache, must-revalidate"
+    reverse_proxy frontend:80
+  }
+}

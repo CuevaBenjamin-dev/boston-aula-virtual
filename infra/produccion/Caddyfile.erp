@@ -1,0 +1,22 @@
+{
+  servers {
+    trusted_proxies static private_ranges
+  }
+}
+
+:80 {
+  @aplicacion path /api/* /oauth2/* /login/* /logout
+  handle @aplicacion {
+    header >Cache-Control "private, no-store"
+    reverse_proxy api-erp:8080
+  }
+  @versionados path_regexp versionados ^/assets/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$
+  handle @versionados {
+    header Cache-Control "public, max-age=31536000, immutable"
+    reverse_proxy erp-web:80
+  }
+  handle {
+    header Cache-Control "no-cache, must-revalidate"
+    reverse_proxy erp-web:80
+  }
+}

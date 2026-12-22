@@ -59,10 +59,14 @@ def main() -> int:
         state = ERP / "modulos" / module / "ESTADO.md"
         if not state.is_file():
             continue
-        rows = re.findall(r"^\|\s*([^|]+?)\s*\|\s*(Pendiente|En progreso|Bloqueada|Completada)\s*\|", state.read_text(encoding="utf-8"), re.MULTILINE)
-        names = [name.strip() for name, _ in rows]
-        if names != list(CHECKS):
-            errors.append(f"Cinco verificaciones incompletas o desordenadas: {state.relative_to(ROOT)} ({names})")
+        sections = re.split(r"^#{2,6}\s+", state.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        tables = []
+        for section in sections:
+            rows = re.findall(r"^\|\s*([^|]+?)\s*\|\s*(Pendiente|En progreso|Bloqueada|Completada)\s*\|", section, re.MULTILINE)
+            if rows:
+                tables.append([name.strip() for name, _ in rows])
+        if not tables or any(names != list(CHECKS) for names in tables):
+            errors.append(f"Cinco verificaciones incompletas o desordenadas: {state.relative_to(ROOT)} ({tables})")
 
     spec = ERP / "modulos" / "personas" / "ESPECIFICACION.md"
     if spec.is_file():

@@ -58,6 +58,6 @@ Procedimiento para un backup nuevo: detener escrituras, exportar cada base con `
 | Puerto ocupado | `docker compose ps`, proceso local | Liberar puerto o cambiarlo de forma coordinada en Compose y OIDC |
 | Aula no sincroniza | Consultar salud ERP/Aula y logs de sincronización | Revisar secuencia outbox y credenciales de servicio; no editar tablas a mano |
 
-## Producción futura
+## Producción
 
-No existe VPS ni despliegue público. Antes de producción deben definirse TLS, secretos externos, política de sesión, backups periódicos con pruebas de restauración, retención, monitoreo, protección de datos de alumnos y procedimientos de recuperación. Cambiar nombre Compose o puertos forma parte de esa planificación futura.
+El procedimiento de instalación inicial, actualizaciones manuales, respaldo y recuperación está en [Producción de Sistema BBS](PRODUCCION.md).

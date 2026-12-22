@@ -1,0 +1,148 @@
+name: sistema-bbs
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+x-db: &db
+  SPRING_DATASOURCE_USERNAME: boston
+  SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?}
+x-oidc: &oidc
+  SERVER_FORWARD_HEADERS_STRATEGY: framework
+  BOSTON_ISSUER: https://identidad.bostonbbs.com
+  BOSTON_ERP_AUTH_PUBLIC_URL: https://identidad.bostonbbs.com
+  BOSTON_ERP_PUBLIC_URL: https://erp.bostonbbs.com
+  BOSTON_PUBLIC_URL: https://aula.bostonbbs.com
+  BOSTON_JWKS_URI: http://identidad:9000/oauth2/jwks
+  BOSTON_TOKEN_URI: http://identidad:9000/oauth2/token
+x-s3: &s3
+  BOSTON_S3_ENDPOINT: http://seaweedfs:8333
+  BOSTON_S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+  BOSTON_S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+x-api-health: &api-health
+  test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/actuator/health"]
+  interval: 10s
+  timeout: 5s
+  start_period: 30s
+  retries: 20
+services:
+  postgres:
+    <<: *runtime
+    image: postgres:18.6-alpine
+    environment:
+      POSTGRES_USER: boston
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: postgres
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ./01-bases.sql:/docker-entrypoint-initdb.d/01-bases.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -U, boston, -d, postgres]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  seaweedfs:
+    <<: *runtime
+    image: chrislusf/seaweedfs:4.06
+    command: [server, -s3, "-s3.port=8333", "-dir=/data"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?}
+    volumes: [s3_data:/data]
+    healthcheck:
+      test: [CMD-SHELL, "nc -z $$(hostname -i) 8333"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  identidad:
+    <<: *runtime
+    image: ${IDENTIDAD_IMAGE:?}
+    environment:
+      <<: [*db, *oidc]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/identidad_boston
+      BOSTON_BFF_SECRET: ${OIDC_CLIENT_SECRET:?}
+      BOSTON_ERP_SECRET: ${ERP_CLIENT_SECRET:?}
+      BOSTON_ERP_WEB_SECRET: ${ERP_WEB_CLIENT_SECRET:?}
+      BOSTON_SYNC_OIDC_CLIENTS: "true"
+      BOSTON_COOKIE_SECURE: "true"
+      BOSTON_IDENTIDAD_COOKIE_MAX_AGE: "43200"
+      BOSTON_IDENTIDAD_SESSION_TIMEOUT: 12h
+      BOSTON_OIDC_REFRESH_SECONDS: "43200"
+      BOSTON_CUSTODIA_SIAGIE: /run/custodia-siagie
+    volumes:
+      - ./privado/custodia:/run/custodia-siagie
+    ports: ["127.0.0.1:9000:9000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      <<: *api-health
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9000/actuator/health"]
+  api-erp:
+    <<: *runtime
+    image: ${ERP_API_IMAGE:?}
+    environment:
+      <<: [*db, *oidc, *s3]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/erp_boston_nuevo
+      BOSTON_IDENTIDAD_URL: http://identidad:9000
+      BOSTON_AULA_URL: http://api-aula:8080
+      BOSTON_INTEGRACION_SECRET: ${ERP_CLIENT_SECRET:?}
+      BOSTON_ERP_WEB_SECRET: ${ERP_WEB_CLIENT_SECRET:?}
+      BOSTON_ERP_COOKIE_SECURE: "true"
+    depends_on:
+      postgres: {condition: service_healthy}
+      identidad: {condition: service_healthy}
+      seaweedfs: {condition: service_healthy}
+    healthcheck: *api-health
+  api-aula:
+    <<: *runtime
+    image: ${AULA_API_IMAGE:?}
+    environment:
+      <<: [*db, *oidc, *s3]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/aula_boston
+      BOSTON_ERP_URL: http://api-erp:8080
+      BOSTON_BFF_SECRET: ${OIDC_CLIENT_SECRET:?}
+      BOSTON_ERP_SECRET: ${ERP_CLIENT_SECRET:?}
+      BOSTON_S3_PUBLIC_ENDPOINT: https://aula.bostonbbs.com
+      BOSTON_COOKIE_SECURE: "true"
+      BOSTON_AULA_COOKIE_MAX_AGE: "43200"
+      BOSTON_AULA_SESSION_TIMEOUT: 12h
+      BOSTON_DATOS_DEMO: "false"
+      BOSTON_ARCHIVOS_MAX_MB: "100"
+      BOSTON_ARCHIVOS_CAPACIDAD_PADRE_MB: "1024"
+    depends_on:
+      postgres: {condition: service_healthy}
+      identidad: {condition: service_healthy}
+      api-erp: {condition: service_healthy}
+      seaweedfs: {condition: service_healthy}
+    healthcheck: *api-health
+  frontend:
+    <<: *runtime
+    image: ${AULA_WEB_IMAGE:?}
+    healthcheck:
+      <<: *api-health
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1/"]
+  erp-web:
+    <<: *runtime
+    image: ${ERP_WEB_IMAGE:?}
+    healthcheck:
+      <<: *api-health
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1/"]
+  proxy:
+    <<: *runtime
+    image: caddy:2.10-alpine
+    ports: ["127.0.0.1:8088:80"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro]
+    depends_on:
+      api-aula: {condition: service_healthy}
+      frontend: {condition: service_healthy}
+  erp-proxy:
+    <<: *runtime
+    image: caddy:2.10-alpine
+    ports: ["127.0.0.1:8089:80"]
+    volumes: [./Caddyfile.erp:/etc/caddy/Caddyfile:ro]
+    depends_on:
+      api-erp: {condition: service_healthy}
+      erp-web: {condition: service_healthy}
+volumes:
+  pg_data:
+  s3_data:

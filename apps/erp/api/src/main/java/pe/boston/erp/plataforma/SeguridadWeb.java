@@ -111,7 +111,9 @@ public class SeguridadWeb {
 
   @Bean @Order(2)
   SecurityFilterChain seguridad(HttpSecurity http, OAuth2AuthorizedClientService clientes,
-      @Value("${BOSTON_ERP_SESSION_ABSOLUTE_SECONDS:86400}") long duracionAbsoluta) throws Exception {
+      @Value("${BOSTON_ERP_SESSION_ABSOLUTE_SECONDS:86400}") long duracionAbsoluta,
+      @Value("${BOSTON_ERP_PUBLIC_URL:http://127.0.0.1:8089}") String publico,
+      @Value("${BOSTON_ERP_AUTH_PUBLIC_URL:http://127.0.0.1:9000}") String identidad) throws Exception {
     http.authorizeHttpRequests(reglas -> reglas
         .requestMatchers("/actuator/health", "/actuator/info", "/error", "/oauth2/**",
           "/login/**", "/api/erp/v1/sesion").permitAll()
@@ -137,17 +139,17 @@ public class SeguridadWeb {
       .exceptionHandling(errores -> errores.defaultAuthenticationEntryPointFor(
         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
         solicitud -> solicitud.getRequestURI().startsWith("/api/erp/")))
-      .oauth2Login(login -> login.defaultSuccessUrl("http://127.0.0.1:8089/", true))
+      .oauth2Login(login -> login.defaultSuccessUrl(publico+"/", true))
       .logout(logout -> logout.logoutUrl("/logout")
         .addLogoutHandler((solicitud, respuesta, auth) -> {
           if (auth != null) clientes.removeAuthorizedClient("boston-erp", auth.getName());
         })
         .logoutSuccessHandler((solicitud, respuesta, auth) -> {
-          String regreso = "http://127.0.0.1:8089/";
+          String regreso = publico+"/";
           if (auth != null && auth.getPrincipal() instanceof OidcUser usuario) {
             String token = URLEncoder.encode(usuario.getIdToken().getTokenValue(), StandardCharsets.UTF_8);
             String destino = URLEncoder.encode(regreso, StandardCharsets.UTF_8);
-            respuesta.sendRedirect("http://127.0.0.1:9000/connect/logout?id_token_hint="
+            respuesta.sendRedirect(identidad+"/connect/logout?id_token_hint="
               + token + "&post_logout_redirect_uri=" + destino);
           } else {
             respuesta.sendRedirect(regreso);

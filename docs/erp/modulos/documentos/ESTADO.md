@@ -26,7 +26,7 @@
 | Análisis funcional | Completada | Titular, versiones, tutorías, conciliación explícita y autorización por Dirección. |
 | Arquitectura | Completada | V15 y V16 en PostgreSQL, PNG en SeaweedFS privado y API ERP. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md). |
 | Implementación | Completada | Administración ERP de firmas, sellos y tutorías documentales. |
-| Verificación y pruebas | Disponible para revisión | Diez versiones registradas localmente. La imagen de Dirección tiene autorización general para SIAGIE 2026 y las nueve firmas de tutores esperan conciliación. [Pruebas de 3A](PRUEBAS.md#incremento-3a). |
+| Verificación y pruebas | En progreso | Diez versiones registradas localmente. La imagen de Dirección tiene autorización general para SIAGIE 2026 y las nueve firmas de tutores esperan conciliación. [Pruebas de 3A](PRUEBAS.md#incremento-3a). |
 ## Incremento 3B
 
 | Verificación | Estado | Evidencia y pendiente |

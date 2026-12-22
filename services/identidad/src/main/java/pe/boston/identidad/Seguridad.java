@@ -60,11 +60,14 @@ import jakarta.servlet.http.HttpServletRequest;
 @Configuration
 public class Seguridad {
   private static final Pattern ID_SESION = Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-  @Bean CookieSerializer cookieSesion() {
+  @Bean CookieSerializer cookieSesion(
+      @Value("${BOSTON_COOKIE_SECURE:false}") boolean secure,
+      @Value("${BOSTON_IDENTIDAD_COOKIE_MAX_AGE:2147483647}") int maxAge) {
     var cookie = new DefaultCookieSerializer();
     cookie.setCookieName("IDENTIDAD_SESSION");
     cookie.setSameSite("Lax");
-    cookie.setCookieMaxAge(Integer.MAX_VALUE);
+    cookie.setCookieMaxAge(maxAge);
+    cookie.setUseSecureCookie(secure);
     return new CookieSerializer() {
       @Override public List<String> readCookieValues(HttpServletRequest request) {
         try { return cookie.readCookieValues(request).stream().filter(id -> ID_SESION.matcher(id).matches()).toList(); }
@@ -149,16 +152,20 @@ public class Seguridad {
 
   @Bean RegisteredClientRepository clientes(JdbcTemplate jdbc, PasswordEncoder encoder,
       @Value("${BOSTON_BFF_SECRET}") String bff, @Value("${BOSTON_ERP_SECRET}") String erp,
-      @Value("${BOSTON_ERP_WEB_SECRET:cambiar-local-erp-web}") String erpWeb) {
+      @Value("${BOSTON_ERP_WEB_SECRET:cambiar-local-erp-web}") String erpWeb,
+      @Value("${BOSTON_PUBLIC_URL:http://localhost:8088}") String aulaPublica,
+      @Value("${BOSTON_ERP_PUBLIC_URL:http://127.0.0.1:8089}") String erpPublico,
+      @Value("${BOSTON_OIDC_REFRESH_SECONDS:2147483647}") long refresco,
+      @Value("${BOSTON_SYNC_OIDC_CLIENTS:false}") boolean sincronizar) {
     var repo = new JdbcRegisteredClientRepository(jdbc);
     var bffActual = repo.findByClientId("aula-bff");
-    var tokensBff = TokenSettings.builder().refreshTokenTimeToLive(Duration.ofSeconds(Integer.MAX_VALUE))
+    var tokensBff = TokenSettings.builder().refreshTokenTimeToLive(Duration.ofSeconds(refresco))
       .reuseRefreshTokens(false).build();
     if (bffActual == null) repo.save(RegisteredClient.withId(UUID.randomUUID().toString())
       .clientId("aula-bff").clientSecret(encoder.encode(bff)).clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
       .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-      .redirectUri("http://localhost:8088/login/oauth2/code/boston")
-      .postLogoutRedirectUri("http://localhost:8088/")
+      .redirectUri(aulaPublica+"/login/oauth2/code/boston")
+      .postLogoutRedirectUri(aulaPublica+"/")
       .scope(OidcScopes.OPENID).scope(OidcScopes.PROFILE)
       .clientSettings(ClientSettings.builder().requireProofKey(true).requireAuthorizationConsent(false).build())
       .tokenSettings(tokensBff).build());
@@ -178,12 +185,34 @@ public class Seguridad {
     if (repo.findByClientId("erp-web") == null) repo.save(RegisteredClient.withId(UUID.randomUUID().toString())
       .clientId("erp-web").clientSecret(encoder.encode(erpWeb)).clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
       .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-      .redirectUri("http://127.0.0.1:8089/login/oauth2/code/boston-erp")
-      .postLogoutRedirectUri("http://127.0.0.1:8089/")
+      .redirectUri(erpPublico+"/login/oauth2/code/boston-erp")
+      .postLogoutRedirectUri(erpPublico+"/")
       .scope(OidcScopes.OPENID).scope(OidcScopes.PROFILE)
       .clientSettings(ClientSettings.builder().requireProofKey(true).requireAuthorizationConsent(false).build())
       .build());
+    if (sincronizar) {
+      configurarCliente(repo,encoder,"aula-bff",bff,aulaPublica,"/login/oauth2/code/boston");
+      configurarCliente(repo,encoder,"erp-web",erpWeb,erpPublico,"/login/oauth2/code/boston-erp");
+      configurarCliente(repo,encoder,"aula-servicio",erp,null,null);
+      configurarCliente(repo,encoder,"erp-integracion",erp,null,null);
+    }
     return repo;
+  }
+
+  private static void configurarCliente(RegisteredClientRepository repo,PasswordEncoder encoder,
+      String cliente,String secreto,String sitio,String callback) {
+    var actual=repo.findByClientId(cliente);
+    boolean secretoVigente=encoder.matches(secreto,actual.getClientSecret());
+    boolean urlsVigentes=sitio==null || actual.getRedirectUris().equals(java.util.Set.of(sitio+callback))
+      && actual.getPostLogoutRedirectUris().equals(java.util.Set.of(sitio+"/"));
+    if (secretoVigente && urlsVigentes) return;
+    var configurado=RegisteredClient.from(actual);
+    if (!secretoVigente) configurado.clientSecret(encoder.encode(secreto));
+    if (sitio!=null) {
+      configurado.redirectUris(uris -> { uris.clear(); uris.add(sitio+callback); });
+      configurado.postLogoutRedirectUris(uris -> { uris.clear(); uris.add(sitio+"/"); });
+    }
+    repo.save(configurado.build());
   }
 
   @Bean OAuth2AuthorizationService autorizaciones(JdbcTemplate jdbc, RegisteredClientRepository clientes) {

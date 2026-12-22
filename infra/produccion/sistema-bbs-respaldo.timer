@@ -1,0 +1,9 @@
+[Unit]
+Description=Respaldo diario de Sistema BBS
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

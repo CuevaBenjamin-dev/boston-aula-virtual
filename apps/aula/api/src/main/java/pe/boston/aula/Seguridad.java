@@ -25,11 +25,14 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
 
 @Configuration public class Seguridad {
   private static final Pattern ID_SESION = Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-  @Bean CookieSerializer cookieSesion() {
+  @Bean CookieSerializer cookieSesion(
+      @Value("${BOSTON_COOKIE_SECURE:false}") boolean secure,
+      @Value("${BOSTON_AULA_COOKIE_MAX_AGE:2147483647}") int maxAge) {
     var cookie = new DefaultCookieSerializer();
     cookie.setCookieName("AULA_SESSION");
     cookie.setSameSite("Lax");
-    cookie.setCookieMaxAge(Integer.MAX_VALUE);
+    cookie.setCookieMaxAge(maxAge);
+    cookie.setUseSecureCookie(secure);
     return new CookieSerializer() {
       @Override public List<String> readCookieValues(HttpServletRequest request) {
         try { return cookie.readCookieValues(request).stream().filter(id -> ID_SESION.matcher(id).matches()).toList(); }
@@ -70,7 +73,7 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
       })
       .anyRequest().denyAll())
       .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), request -> request.getRequestURI().startsWith("/api/")))
-      .oauth2Login(o -> o.defaultSuccessUrl("http://localhost:8088/", true).failureHandler((request,response,error) -> {
+      .oauth2Login(o -> o.defaultSuccessUrl(publico+"/", true).failureHandler((request,response,error) -> {
         LoggerFactory.getLogger(Seguridad.class).error("Fallo OIDC del BFF",error);
         response.sendRedirect("/login?error");
       }))

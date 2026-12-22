@@ -249,3 +249,10 @@ Se rotaron las 122 cuentas existentes en Identidad. Cada cuenta recibió una tem
 La custodia local conserva su nombre de archivo histórico y admite temporales vigentes de todos los tipos de cuenta, incluidas las que están en resguardo. Identidad retira la entrada al cambiar la contraseña y depura temporales invalidadas al arrancar. La custodia y el respaldo permanecen fuera del repositorio y de las rutas web. Los flujos de matrícula y registro familiar conservan sus mecanismos de entrega y aprobación.
 
 Pasaron las 18 pruebas de Identidad. Se verificó desde el ERP local que Identidad acepta las nuevas temporales de Administración, Dirección y Coordinación y conduce al cambio obligatorio. Las solicitudes familiares quedaron intactas. Se conservaron las 111 publicaciones, las 111 matrículas y las 122 cuentas.
+
+
+### Preparación del primer despliegue · coordinación v1.68
+
+El repositorio define un Compose exclusivo de producción, parametriza orígenes y retornos OIDC y prepara un flujo manual de publicación y despliegue por digests. La migración inicial usa instantáneas de las tres bases y SeaweedFS, con comparación privada de recuentos y huellas. Las actualizaciones ordinarias operan sobre el almacenamiento del VPS y requieren respaldo previo si hay migraciones nuevas.
+
+Por SSH se comprobaron 4 vCPU, 13 GiB de RAM disponibles, 173 GB libres, Nginx activo y los tres puertos de BBS disponibles. El usuario SSH requiere autenticación interactiva para sudo. Los subdominios aún no resuelven y Cloudflare requiere reconectar la cuenta. La migración, la instalación, DNS y TLS y la validación de apertura siguen pendientes. [Operación de producción](../../../operacion/PRODUCCION.md).

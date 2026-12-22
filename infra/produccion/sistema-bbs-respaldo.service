@@ -1,0 +1,9 @@
+[Unit]
+Description=Respaldo privado de Sistema BBS
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/sistema-bbs
+ExecStart=/opt/sistema-bbs/respaldar.sh
+UMask=0077

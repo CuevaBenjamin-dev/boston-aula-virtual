@@ -3,6 +3,7 @@ package pe.boston.identidad;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,7 +19,16 @@ public class ClaveInicialController {
   private final JdbcTemplate jdbc;
   private final PasswordEncoder encoder;
   private final CustodiaSiagie custodia;
-  public ClaveInicialController(JdbcTemplate jdbc,PasswordEncoder encoder,CustodiaSiagie custodia) {
+  private final String issuer;
+  private final String aula;
+  private final String identidadErp;
+  public ClaveInicialController(JdbcTemplate jdbc,PasswordEncoder encoder,CustodiaSiagie custodia,
+      @Value("${BOSTON_ISSUER:http://localhost:9000}") String issuer,
+      @Value("${BOSTON_PUBLIC_URL:http://localhost:8088}") String aula,
+      @Value("${BOSTON_ERP_AUTH_PUBLIC_URL:http://127.0.0.1:9000}") String identidadErp) {
+    this.issuer=issuer;
+    this.aula=aula;
+    this.identidadErp=identidadErp;
     this.jdbc=jdbc; this.encoder=encoder; this.custodia=custodia;
   }
 
@@ -58,7 +68,12 @@ public class ClaveInicialController {
     jdbc.update("INSERT INTO auditoria_seguridad(id,cuenta_id,accion) VALUES(?,?,'CLAVE_INICIAL_CAMBIADA')",UUID.randomUUID(),id);
     Object destino=solicitud.getSession().getAttribute("bbs.oauth.destino");
     solicitud.getSession().removeAttribute("bbs.oauth.destino");
-    String ruta=destino instanceof String s && s.startsWith("http://localhost:9000/oauth2/authorize")?s:"http://localhost:8088/";
+    String ruta=destino instanceof String s && (esAutorizacion(s,issuer) || esAutorizacion(s,identidadErp))?s:aula+"/";
     return ResponseEntity.status(303).location(URI.create(ruta)).build();
+  }
+
+  private static boolean esAutorizacion(String destino,String identidad) {
+    String autorizacion=identidad+"/oauth2/authorize";
+    return destino.equals(autorizacion) || destino.startsWith(autorizacion+"?");
   }
 }

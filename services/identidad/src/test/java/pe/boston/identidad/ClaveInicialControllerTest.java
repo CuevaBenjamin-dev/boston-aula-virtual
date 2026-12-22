@@ -20,7 +20,8 @@ class ClaveInicialControllerTest {
   @Test void permiteCincoCaracteresEnFormularioYServidor() throws Exception {
     JdbcTemplate db=mock(JdbcTemplate.class);
     PasswordEncoder encoder=mock(PasswordEncoder.class);
-    var controller=new ClaveInicialController(db,encoder,mock(CustodiaSiagie.class));
+    var controller=new ClaveInicialController(db,encoder,mock(CustodiaSiagie.class),
+      "https://identidad.example.test","https://aula.example.test","https://identidad.example.test");
     CsrfToken csrf=mock(CsrfToken.class);
     when(csrf.getParameterName()).thenReturn("_csrf");
     when(csrf.getToken()).thenReturn("token-prueba");
@@ -41,8 +42,13 @@ class ClaveInicialControllerTest {
     when(encoder.matches("temporal","hash-inicial")).thenReturn(true);
     when(encoder.encode("abcde")).thenReturn("hash-nuevo");
     HttpServletRequest request=mock(HttpServletRequest.class);
-    when(request.getSession()).thenReturn(mock(HttpSession.class));
-    assertEquals(303,controller.cambiar("temporal","abcde",actor,request).getStatusCode().value());
+    var session=mock(HttpSession.class);
+    when(request.getSession()).thenReturn(session);
+    String retorno="https://identidad.example.test/oauth2/authorize?client_id=erp-web";
+    when(session.getAttribute("bbs.oauth.destino")).thenReturn(retorno);
+    var response=controller.cambiar("temporal","abcde",actor,request);
+    assertEquals(303,response.getStatusCode().value());
+    assertEquals(retorno,response.getHeaders().getLocation().toString());
     verify(db).update(startsWith("UPDATE cuentas SET clave_hash="),eq("hash-nuevo"),eq(cuenta));
     assertThrows(IllegalArgumentException.class,()->controller.cambiar("temporal","abcd",actor,request));
   }
