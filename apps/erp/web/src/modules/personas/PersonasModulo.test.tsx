@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
@@ -23,6 +23,7 @@ function montar(ruta: string) {
   </Routes></MemoryRouter>)
 }
 
+beforeEach(() => { document.cookie = 'XSRF-TOKEN=csrf-test' })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('Personas ERP Web', () => {
@@ -73,6 +74,37 @@ describe('Personas ERP Web', () => {
     expect(within(fila).getAllByRole('link')).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }))
     expect(campo).toHaveProperty('value', '')
+  })
+
+  it('muestra al tutor SIAGIE en la misma tabla, con el total conjunto y su enlace de solo lectura', async () => {
+    const tutor = { id: '55555555-5555-5555-5555-555555555555', nombres: 'Ana', apellidos: 'Ensayo' }
+    vi.stubGlobal('fetch', vi.fn((entrada: RequestInfo | URL) => {
+      const ruta = String(entrada)
+      if (ruta.endsWith('/capacidades')) return respuesta(capacidades)
+      if (ruta.endsWith('/tutores-provisionales/' + tutor.id)) return respuesta({
+        tutor, cuenta: 'CONFIRMADA', tutorias: [{ anio: 2026, nivel: 'PRIMARIA', grado: 1, seccion: 'A' }],
+      })
+      const q = new URL(ruta, 'http://localhost').searchParams
+      if (q.get('buscar') === 'Ensayo' && q.get('incluirTutoresProvisionales') === 'true') return respuesta({
+        resultados: [{ ...tutor, documento: null, condiciones: [], tutorProvisionalSiagie: true }, {
+          id: '11111111-1111-1111-1111-111111111111', nombres: 'Luis', apellidos: 'Ensayo',
+          documento: '00000014', condiciones: ['ESTUDIANTE'],
+        }], total: 2, pagina: 0, tamano: 15,
+      })
+      return respuesta({ resultados: [], total: 0, pagina: 0, tamano: 15 })
+    }))
+    montar('/personas')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Nombre o documento' }), 'Ensayo')
+    const tabla = await screen.findByRole('table', { name: 'Resultados' })
+    expect(screen.getByText('2 personas')).toBeTruthy()
+    expect(within(tabla).getByRole('link', { name: 'Ensayo, Luis' })).toBeTruthy()
+    const fila = within(tabla).getByRole('row', { name: /Ensayo, Ana/ })
+    expect(within(fila).getByRole('cell', { name: 'Documento pendiente' })).toBeTruthy()
+    expect(within(fila).getByRole('cell', { name: 'DOCENTE PROVISIONAL' })).toBeTruthy()
+    await userEvent.click(within(fila).getByRole('link', { name: 'Ensayo, Ana' }))
+    expect(await screen.findByText('2026 · Primaria · 1.º A')).toBeTruthy()
+    expect(screen.queryByText('DNI y datos de contacto pendientes de regularización.')).toBeNull()
+    expect(screen.queryByRole('button', { name: /editar/i })).toBeNull()
   })
 
   it('recuerda la última fila, filtros y página al volver de una ficha', async () => {

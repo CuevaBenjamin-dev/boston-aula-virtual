@@ -43,7 +43,7 @@ public final class PersonaDto {
     List<Parentesco> parentescos, List<Apoderamiento> apoderamientos,
     Map<UUID, ReferenciaPersona> referencias) {}
   public record Resumen(UUID id, String nombres, String apellidos, String documento,
-    List<String> condiciones) {}
+    List<String> condiciones, boolean tutorProvisionalSiagie) {}
   public record Pagina(List<Resumen> resultados, long total, int pagina, int tamano) {}
   public record Capacidades(boolean registrar, boolean consultar, boolean editarContacto,
     boolean corregirIdentidad, boolean gestionarVinculos, boolean gestionarCondiciones,

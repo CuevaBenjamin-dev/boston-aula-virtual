@@ -28,20 +28,24 @@ public class AsistenciaInternaController {
     return ast.control(ast.hoy(),ast.hoy().getYear());
   }
   @GetMapping("/jornadas/{seccion}") public AsistenciaService.Jornada jornada(@PathVariable UUID seccion,
+      @RequestParam LocalDate fecha,
       @RequestHeader("X-Ast-Sub") String sub,@RequestHeader("X-Ast-Rol") String rol,
       @RequestHeader("X-Ast-Persona") String persona) {
     ast.docenteActivo(actor(sub,rol,persona));
-    return ast.jornada(seccion,ast.hoy(),true);
+    if(!fecha.equals(ast.hoy())) throw new SecurityException("El docente solo consulta la jornada de hoy en Lima");
+    return ast.jornada(seccion,fecha,true,sub);
   }
   @PutMapping("/jornadas/{seccion}/avance") public AsistenciaService.Jornada avance(@PathVariable UUID seccion,
+      @RequestParam LocalDate fecha,
       @RequestBody AsistenciaService.Lote lote,@RequestHeader("X-Ast-Sub") String sub,
       @RequestHeader("X-Ast-Rol") String rol,@RequestHeader("X-Ast-Persona") String persona) {
-    return ast.avance(actor(sub,rol,persona),seccion,ast.hoy(),lote);
+    return ast.avance(actor(sub,rol,persona),seccion,fecha,lote);
   }
   @PostMapping("/jornadas/{seccion}/publicar") public AsistenciaService.Jornada publicar(@PathVariable UUID seccion,
+      @RequestParam LocalDate fecha,
       @RequestBody AsistenciaErpController.Publicar p,@RequestHeader("X-Ast-Sub") String sub,
       @RequestHeader("X-Ast-Rol") String rol,@RequestHeader("X-Ast-Persona") String persona) {
-    return ast.publicar(actor(sub,rol,persona),seccion,ast.hoy(),p.version(),p.clave(),p.confirmar(),null);
+    return ast.publicar(actor(sub,rol,persona),seccion,fecha,p.version(),p.clave(),p.confirmar(),null);
   }
   @GetMapping("/mi-asistencia") public List<AsistenciaService.Historial> miAsistencia(@RequestParam int anio,
       @RequestHeader("X-Ast-Sub") String sub,@RequestHeader("X-Ast-Rol") String rol,
@@ -75,6 +79,16 @@ public class AsistenciaInternaController {
       @RequestBody AsistenciaErpController.Complemento p,@RequestHeader("X-Ast-Sub") String sub,
       @RequestHeader("X-Ast-Rol") String rol,@RequestHeader("X-Ast-Persona") String persona) {
     ast.complementar(actor(sub,rol,persona),id,p.texto(),p.version());
+  }
+  @PostMapping(value="/justificaciones/{registro}/solicitud-con-adjuntos",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+  public AsistenciaService.SolicitudConAdjuntos solicitarConAdjuntos(@PathVariable UUID registro,
+      @RequestParam String motivo,@RequestParam String clave,
+      @RequestPart(value="archivo",required=false) org.springframework.web.multipart.MultipartFile[] archivos,
+      @RequestHeader("X-Ast-Sub") String sub,@RequestHeader("X-Ast-Rol") String rol,
+      @RequestHeader("X-Ast-Persona") String persona) throws java.io.IOException {
+    var datos=new java.util.ArrayList<AsistenciaService.ArchivoSolicitud>();
+    if(archivos!=null) for(var a:archivos) datos.add(new AsistenciaService.ArchivoSolicitud(a.getOriginalFilename(),a.getBytes()));
+    return ast.solicitarConAdjuntos(actor(sub,rol,persona),registro,motivo,clave,datos);
   }
   @PostMapping(value="/justificaciones/{id}/adjuntos",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
   public AsistenciaService.Adjunto adjuntar(@PathVariable UUID id,@RequestPart("archivo") org.springframework.web.multipart.MultipartFile archivo,

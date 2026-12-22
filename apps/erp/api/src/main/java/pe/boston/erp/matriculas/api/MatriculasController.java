@@ -21,6 +21,7 @@ import pe.boston.erp.personas.PersonasParaMatriculas;
 import pe.boston.erp.plataforma.AccesoErp;
 import pe.boston.erp.plataforma.MatriculaAnualLock;
 import pe.boston.erp.plataforma.BusquedaTexto;
+import pe.boston.erp.plataforma.IntegracionInstitucional;
 
 @RestController
 @RequestMapping("/api/erp/v1/matriculas")
@@ -39,8 +40,28 @@ public class MatriculasController {
   private final ObjectMapper json=new ObjectMapper();
   private final PersonasParaMatriculas personas;
   private final OfertaConsulta oferta;
-  public MatriculasController(JdbcTemplate jdbc,PersonasParaMatriculas personas,OfertaConsulta oferta) {
-    this.jdbc=jdbc;this.personas=personas;this.oferta=oferta;
+  private final IntegracionInstitucional integracion;
+  public MatriculasController(JdbcTemplate jdbc,PersonasParaMatriculas personas,OfertaConsulta oferta,IntegracionInstitucional integracion) {
+    this.jdbc=jdbc;this.personas=personas;this.oferta=oferta;this.integracion=integracion;
+  }
+
+  @PostMapping("/{id}/credencial-temporal")
+  public ResponseEntity<Map<String,Object>> credencialTemporal(@PathVariable UUID id,Authentication auth) {
+    String actor=AccesoErp.actor(auth);
+    var estados=jdbc.queryForList("""
+      SELECT s.estado FROM erp_solicitudes_externas s JOIN mat_matriculas m ON m.id=s.entidad_id
+      WHERE m.id=? AND s.entidad_tipo='MATRICULA' AND s.sistema='IDENTIDAD' AND s.accion='CUENTA_ESTUDIANTE'
+        AND NOT m.origen_siagie_2026 AND m.estado='VIGENTE'
+        AND EXISTS(SELECT 1 FROM mat_eventos e WHERE e.matricula_id=m.id AND e.accion='CONFIRMADA' AND e.actor_sub=?)
+      """,String.class,id,actor);
+    if (estados.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND);
+    var respuesta=ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore());
+    var estado=estados.getFirst();
+    if ("INTERVENCION".equals(estado)) return respuesta.body(Map.of("estado","INTERVENCION"));
+    if (!"CONFIRMADA".equals(estado)) return respuesta.body(Map.of("estado","PENDIENTE"));
+    var credencial=integracion.tomarTemporal(id);
+    return respuesta.body(credencial==null?Map.of("estado","SIN_TEMPORAL"):
+      Map.of("estado","DISPONIBLE","usuario",credencial.usuario(),"claveTemporal",credencial.claveTemporal()));
   }
 
   @GetMapping public PaginaMatriculas listar(@RequestParam(defaultValue="0") int pagina,

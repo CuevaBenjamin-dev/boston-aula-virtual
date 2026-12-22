@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { erp } from '../../shared/api/erp'
 import type { Sesion } from '../../shared/api/sesion'
 
@@ -14,6 +15,9 @@ type Candidato = {
   tutoriaId: string; titular: string; nombrePdf: string; fecha: string
   versiones: { id: string; etiqueta: string; numero: number }[]
 }
+type TutoriaPendiente = {
+  posiciones: number[]; ambito: Ambito; fichaId: string; provisional: boolean; firma: Candidato
+}
 
 const etiquetas: Record<string, string> = {
   EN_COLA: 'En cola', TUTOR: 'Tutor pendiente', FIRMAS: 'Firmas pendientes', CUENTAS: 'Esperando a Identidad',
@@ -21,8 +25,10 @@ const etiquetas: Record<string, string> = {
   PUBLICADA: 'Publicada en privado', DUPLICADO: 'Duplicado', ERROR: 'Error de procesamiento',
 }
 export const estadoLibreta = (estado: string) => etiquetas[estado] ?? estado
-const ambitoTexto = (a: Ambito) => [a.anio, a.nivel === 'PRIMARIA' ? 'Primaria' : 'Secundaria', a.grado + '.º ' + a.seccion].join(' · ')
+const ambitoTexto = (a: Ambito) => [a.anio, a.nivel === 'PRIMARIA' ? 'Primaria' : 'Secundaria',
+  a.grado + '.º ' + (a.seccion || '· Todas las secciones')].join(' · ')
 const esperaReanudacion = (estado: string) => ['TUTOR', 'FIRMAS', 'CUENTAS', 'GEOMETRIA', 'REVISION', 'ERROR'].includes(estado)
+const puedeConfirmarTutor = (sesion: Sesion) => sesion.rol === 'DIRECCION' || sesion.rol === 'COORDINACION'
 
 export function CamposCarga({ ocupado }: { ocupado: boolean }) {
   const [organizada, setOrganizada] = useState(false)
@@ -92,8 +98,72 @@ export function useAvances(base: string | undefined, sesion: Sesion) {
   return { datos: resultado?.base === base ? resultado : undefined, error, recargar: () => setRevision(n => n + 1) }
 }
 
-export function ResumenProceso({ base, sesion, datos, error, recargar }: {
+export function useTutoriasPendientes(base: string | undefined, sesion: Sesion, avances?: Avance[]) {
+  const pendientes = avances?.filter(a => ['TUTOR', 'FIRMAS'].includes(a.estado))
+    .map(a => a.posicion + ':' + a.estado).join(',')
+  const ruta = base && pendientes && puedeConfirmarTutor(sesion) ? base + '/tutorias-pendientes' : undefined
+  const [resultado, setResultado] = useState<{ ruta: string; pendientes: string; datos: TutoriaPendiente[]; error?: string }>()
+  useEffect(() => {
+    if (!ruta || !pendientes) return
+    let vigente = true
+    const clave = { ruta, pendientes }
+    erp<TutoriaPendiente[]>(ruta, sesion)
+      .then(datos => { if (vigente) setResultado({ ...clave, datos }) })
+      .catch(e => { if (vigente) setResultado({ ...clave, datos: [], error: String(e) }) })
+    return () => { vigente = false }
+  }, [ruta, pendientes, sesion])
+  return ruta && resultado?.ruta === ruta && resultado.pendientes === pendientes ? resultado : { datos: [], error: '' }
+}
+
+function FormularioTutor({ base, sesion, firma, posiciones, ficha, alConfirmar }: {
+  base: string; sesion: Sesion; firma: Candidato; posiciones: number[]
+  ficha?: { id: string; provisional: boolean }; alConfirmar: () => void
+}) {
+  const [version, setVersion] = useState(firma.versiones.length === 1 ? firma.versiones[0].id : '')
+  const [verImagen, setVerImagen] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
+  const [confirmado, setConfirmado] = useState(false)
+  const [error, setError] = useState('')
+  async function confirmar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const sustento = new FormData(e.currentTarget).get('sustento')
+    setOcupado(true); setError('')
+    try {
+      await erp(base + '/' + posiciones[0] + '/tutor', sesion, 'POST', {
+        tutoriaId: firma.tutoriaId, versionId: version, sustento,
+      })
+      setConfirmado(true); alConfirmar()
+    } catch (e) { setError(String(e)) }
+    finally { setOcupado(false) }
+  }
+  return <form className="doc-formulario" onSubmit={e => void confirmar(e)}>
+    <dl className="per-datos">
+      <dt>Tutor según SIAGIE</dt><dd>{firma.nombrePdf}</dd>
+      <dt>Firma registrada</dt><dd>{firma.titular}</dd>
+      {ficha && <><dt>Ficha vinculada a las libretas</dt>
+        <dd><Link className="per-volver" to={'/personas/' + (ficha.provisional ? 'tutores-siagie/' : '') + ficha.id}>
+          {ficha.provisional ? 'Ver ficha provisional' : 'Ver ficha de la persona'}</Link></dd></>}
+    </dl>
+    <label className="per-campo">Versión de firma<select required value={version} onChange={e => { setVersion(e.target.value); setVerImagen(false) }}>
+      <option value="">Seleccionar versión</option>
+      {firma.versiones.map(v => <option key={v.id} value={v.id}>{v.etiqueta} · Versión {v.numero}</option>)}
+    </select></label>
+    {version && <div className="per-acciones"><button type="button" aria-expanded={verImagen}
+      onClick={() => setVerImagen(!verImagen)}>{verImagen ? 'Ocultar firma' : 'Ver firma privada'}</button></div>}
+    {verImagen && <img className="doc-imagen-privada" alt="Firma del tutor para verificar"
+      src={'/api/erp/v1/documentos/firmas/versiones/' + version + '/imagen'} />}
+    <label className="per-campo">Sustento de la autorización<textarea name="sustento" maxLength={500} required /></label>
+    <div className="per-acciones"><button className="boton-principal" disabled={ocupado || confirmado || !version}>
+      Vincular tutor y autorizar firma
+    </button></div>
+    {error && <p className="per-aviso" role="alert">{error}</p>}
+    {confirmado && <p role="status">Firma autorizada. Se reanuda el procesamiento del ámbito.</p>}
+  </form>
+}
+
+export function ResumenProceso({ base, sesion, datos, error, tutorias, errorTutorias, modo, recargar }: {
   base: string; sesion: Sesion; datos?: { avances: Avance[]; grupos: Grupo[] }; error: string; recargar: () => void
+  tutorias: TutoriaPendiente[]; errorTutorias?: string; modo?: string
 }) {
   const [ocupado, setOcupado] = useState(false)
   const [resultado, setResultado] = useState('')
@@ -117,9 +187,16 @@ export function ResumenProceso({ base, sesion, datos, error, recargar }: {
   }
   return <div className="per-ficha-grupo">
     {error && <p role="status">{error}</p>}
+    {errorTutorias && <p className="per-aviso" role="alert">{errorTutorias}</p>}
+    {modo === 'CONFIRMADA' && <p className="per-texto">Publicación con confirmación</p>}
     {datos?.grupos.map(g => <p className="per-texto" key={ambitoTexto(g.ambito)}>
       <strong>{ambitoTexto(g.ambito)}</strong> · {g.recibidos}{g.esperados ? ' de ' + g.esperados : ''} recibidas · {g.firmados} firmadas · {g.publicados} publicadas
     </p>)}
+    {tutorias.map(t => <details className="per-ficha-grupo" key={t.firma.tutoriaId}>
+      <summary>Confirmar tutoría · {ambitoTexto(t.ambito)} · {t.posiciones.length} {t.posiciones.length === 1 ? 'libreta' : 'libretas'}</summary>
+      <FormularioTutor base={base} sesion={sesion} firma={t.firma} posiciones={t.posiciones}
+        ficha={{ id: t.fichaId, provisional: t.provisional }} alConfirmar={recargar} />
+    </details>)}
     <div className="per-acciones">
       {datos?.avances.some(a => esperaReanudacion(a.estado)) && <button type="button" disabled={ocupado}
         onClick={() => void reanudar()}>Reanudar pendientes</button>}
@@ -135,8 +212,9 @@ export function ResumenProceso({ base, sesion, datos, error, recargar }: {
   </div>
 }
 
-export function DetalleProceso({ base, sesion, avance, zonaTutor, zonaDireccion, recargar }: {
+export function DetalleProceso({ base, sesion, avance, zonaTutor, zonaDireccion, tutoriaEnResumen, recargar }: {
   base: string; sesion: Sesion; avance: Avance; zonaTutor?: Zona; zonaDireccion?: Zona; recargar: () => void
+  tutoriaEnResumen: boolean
 }) {
   const [candidato, setCandidato] = useState<Candidato>()
   const [ediciones, setEdiciones] = useState<Edicion[]>([])
@@ -149,7 +227,7 @@ export function DetalleProceso({ base, sesion, avance, zonaTutor, zonaDireccion,
   const version = avance.edicion?.id
   useEffect(() => {
     let vigente = true
-    if (['TUTOR', 'FIRMAS'].includes(avance.estado) && sesion.rol === 'DIRECCION') {
+    if (!tutoriaEnResumen && ['TUTOR', 'FIRMAS'].includes(avance.estado) && puedeConfirmarTutor(sesion)) {
       erp<Candidato | undefined>(ruta + '/tutor', sesion)
         .then(datos => { if (vigente) setCandidato(datos) })
         .catch(e => { if (vigente) setError(String(e)) })
@@ -158,18 +236,13 @@ export function DetalleProceso({ base, sesion, avance, zonaTutor, zonaDireccion,
       .then(datos => { if (vigente) setEdiciones(datos) })
       .catch(e => { if (vigente) setError(String(e)) })
     return () => { vigente = false }
-  }, [ruta, sesion, avance.estado, version])
+  }, [ruta, sesion, avance.estado, version, tutoriaEnResumen])
 
   async function operar(url: string, datos?: unknown) {
     setOcupado(true); setError('')
     try { await erp(ruta + url, sesion, 'POST', datos); setPublicar(false); setAjuste(''); recargar() }
     catch (e) { setError(String(e)) }
     finally { setOcupado(false) }
-  }
-  function confirmarTutor(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const d = new FormData(e.currentTarget)
-    void operar('/tutor', { tutoriaId: candidato?.tutoriaId, versionId: d.get('version'), sustento: d.get('sustento') })
   }
   function corregir(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -183,17 +256,8 @@ export function DetalleProceso({ base, sesion, avance, zonaTutor, zonaDireccion,
     <div className="per-panel-cabecera"><h3>{estadoLibreta(avance.estado)}</h3></div>
     {avance.motivo && <p className="per-texto">{avance.motivo}</p>}
     {error && <p className="per-aviso" role="alert">{error}</p>}
-    {['TUTOR', 'FIRMAS'].includes(avance.estado) && (candidato?.versiones.length ?? 0) > 0 &&
-      <form className="doc-formulario" onSubmit={confirmarTutor}>
-        <dl className="per-datos"><dt>Tutor del PDF</dt><dd>{candidato?.nombrePdf}</dd>
-          <dt>Titular registrado</dt><dd>{candidato?.titular}</dd><dt>Fecha documental</dt><dd>{candidato?.fecha}</dd></dl>
-        <label className="per-campo">Versión autorizada<select name="version" required defaultValue="">
-          <option value="">Seleccionar versión</option>
-          {candidato?.versiones.map(v => <option key={v.id} value={v.id}>{v.etiqueta} · Versión {v.numero}</option>)}
-        </select></label>
-        <label className="per-campo">Sustento<textarea name="sustento" maxLength={500} required /></label>
-        <div className="per-acciones"><button className="boton-principal" disabled={ocupado}>Vincular tutor y autorizar su firma</button></div>
-      </form>}
+    {!tutoriaEnResumen && ['TUTOR', 'FIRMAS'].includes(avance.estado) && candidato && candidato.versiones.length > 0 &&
+      <FormularioTutor base={base} sesion={sesion} firma={candidato} posiciones={[avance.posicion]} alConfirmar={recargar} />}
     {ediciones.map(v => <div className="per-fila" key={v.id}>
       <span>Versión {v.numero} · {v.vigente ? 'Publicación vigente' : v.publicada ? 'Publicación anterior' : 'Copia privada'}</span>
       <a className="per-volver" href={'/api/erp/v1' + base + '/ediciones/' + v.id + '/pdf'} target="_blank" rel="noreferrer">Ver PDF firmado</a>

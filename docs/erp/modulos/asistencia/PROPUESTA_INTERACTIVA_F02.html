@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Propuesta interactiva · Calendario de Asistencia</title>
+<style>
+:root{font:14px Arial,sans-serif;color:#102847;background:#f8f8f7}*{box-sizing:border-box}body{margin:0}
+header{background:#102947;color:white;padding:18px 5vw}header small{letter-spacing:2px;color:#b9d9ed}
+main{max-width:1000px;margin:32px auto;padding:0 18px;display:grid;gap:20px}
+h1{font-size:30px;margin:0 0 8px}h2{font-size:18px;margin:0 0 16px}p{line-height:1.5}
+.panel{border:1px solid #b8cbe0;background:white;padding:22px}.panel h2{border-bottom:1px solid #dce5ef;padding-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:15px}label{display:grid;gap:7px;font-size:12px;font-weight:bold}
+input,select{width:100%;padding:10px;border:1px solid #b8cbe0;border-radius:3px;font:inherit;color:#102847}
+input[type=checkbox]{width:auto}button{border:1px solid #20578d;background:#20578d;color:white;padding:11px 16px;font-weight:bold;cursor:pointer}
+button.secondary{background:#edf4f8;color:#20578d}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #24b3cb}
+.actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}.note{background:#edf4f8;border-left:4px solid #20578d;padding:13px 16px}
+.warn{background:#fff9eb;border-left-color:#b98430}.ok{background:#ecf9f3;border-left-color:#167b59}
+.check{display:flex;align-items:center;gap:10px;font-size:14px}.check input{width:auto}.hidden{display:none}
+.week,.scopes,.month{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}.week label,.scopes label{display:flex;align-items:center;gap:5px;font-size:13px}
+.month span{border:1px solid #b8cbe0;padding:11px;background:#edf4f8}.month .selected{background:#20578d;color:white}
+</style>
+<header><small>BBS · ERP · ASISTENCIA</small><h1>Propuesta de interacción del calendario</h1></header>
+<main><p>Vista ilustrativa con datos ficticios dentro de la subventana Calendario existente. El sistema evaluaría el impacto al guardar. No modifica el ERP.</p>
+<section class="panel"><h2>Calendario mensual · marzo 2027</h2><p>La edición se integra bajo el calendario mensual ya aprobado; este recorte muestra el contexto, no lo reemplaza.</p><div class="month"><span>15 · Lectivo</span><span>16 · Lectivo</span><span>17 · Lectivo</span><span class="selected">18 · Seleccionado</span><span>19 · Lectivo</span></div></section>
+<section class="panel"><h2>Editar calendario base · 2027</h2><div class="grid">
+<label>Inicio lectivo<input id="inicio" type="date" value="2027-03-01"></label>
+<label>Fin lectivo<input id="fin" type="date" value="2027-12-15"></label></div>
+<p>Días lectivos de la semana</p><div class="week"> <label><input type="checkbox" checked> Lunes</label><label><input type="checkbox" checked> Martes</label><label><input type="checkbox" checked> Miércoles</label><label><input type="checkbox" checked> Jueves</label><label><input type="checkbox" checked> Viernes</label><label><input type="checkbox"> Sábado</label><label><input type="checkbox"> Domingo</label></div>
+<div id="base-preview" class="note hidden" role="status"></div>
+<label id="base-motivo-wrap" class="hidden" style="margin-top:16px">Motivo del cambio<input id="base-motivo" placeholder="Motivo institucional"></label><div class="actions"><button onclick="guardarBase()">Guardar cambios</button></div></section>
+<section class="panel"><h2>Declarar o reabrir una fecha</h2><div class="grid"><label>Fecha<input id="fecha" type="date" value="2027-03-18"></label>
+<label>Decisión<select id="decision"><option value="reabrir">Reabrir como lectiva</option><option value="suspender">Declarar no lectiva</option></select></label></div>
+<p>Alcance</p><div class="scopes"><label><input name="alcance" type="radio" value="colegio" checked> Todo el colegio</label><label><input name="alcance" type="radio" value="secciones"> Elegir secciones</label></div>
+<div id="secciones" class="scopes hidden"><label><input type="checkbox" value="A"> Primaria 3.º A</label><label><input type="checkbox" value="B"> Primaria 3.º B</label><label><input type="checkbox" value="S"> Secundaria 1.º B</label></div>
+<label id="motivo-wrap" class="hidden" style="margin-top:16px">Motivo institucional<input id="motivo" placeholder="Motivo institucional"></label>
+<div id="fecha-preview" class="note hidden" role="status"></div>
+<label id="recuperar-wrap" class="check hidden" style="margin-top:15px"><input id="recuperar" type="checkbox" checked> Recuperar las asistencias anteriores que eran válidas</label>
+<div class="actions"><button onclick="guardarFecha()">Aplicar decisión</button></div></section>
+<p class="note">En el ERP, las cantidades se calcularán de los registros reales. Al aplicar se revalidarán impacto y versión del calendario; un cambio concurrente pedirá repetir la operación. La suspensión general prevalece sobre decisiones anteriores; una habilitación expresa posterior puede reabrir fechas o secciones.</p></main>
+<script>
+function ver(id,texto){let e=document.getElementById(id);e.textContent=texto;e.classList.remove('hidden')}
+let basePendiente=false,fechaPendiente=false;
+function invalidar(){basePendiente=false;fechaPendiente=false;document.getElementById('base-preview').classList.add('hidden');document.getElementById('fecha-preview').classList.add('hidden');document.getElementById('base-motivo-wrap').classList.add('hidden');document.getElementById('motivo-wrap').classList.add('hidden');document.getElementById('recuperar-wrap').classList.add('hidden')}
+document.querySelectorAll('#inicio,#fin,.week input,#fecha,#decision,input[name=alcance],#secciones input').forEach(e=>{e.addEventListener('input',invalidar);e.addEventListener('change',()=>{invalidar();document.getElementById('secciones').classList.toggle('hidden',document.querySelector('input[name=alcance]:checked').value==='colegio')})});
+function guardarBase(){let afectados=document.getElementById('fin').value<'2027-12-15'?3:0;
+  if(!afectados){ver('base-preview','Cambios guardados sin afectar registros existentes.');return}
+  if(!basePendiente){basePendiente=true;document.getElementById('base-motivo-wrap').classList.remove('hidden');ver('base-preview',`${afectados} asistencias publicadas quedarían invalidadas, conservando su historia. Indica el motivo para aplicar.`);return}
+  if(!document.getElementById('base-motivo').value.trim()){alert('Indica el motivo.');return}ver('base-preview','Cambios aplicados tras revalidar impacto y versión.')}
+function guardarFecha(){let reabrir=document.getElementById('decision').value==='reabrir';let alcance=document.querySelector('input[name=alcance]:checked').value;
+  let seleccionadas=alcance==='colegio'?3:document.querySelectorAll('#secciones input:checked').length;
+  if(!seleccionadas){alert('Selecciona al menos una sección.');return}let hayHechos=document.getElementById('fecha').value==='2027-03-18';
+  let registros=hayHechos?(reabrir?Math.min(2,seleccionadas):Math.min(3,seleccionadas)):0;
+  let justificaciones=reabrir?Math.min(1,registros):0;
+  if(reabrir&&registros===0){ver('fecha-preview','Fecha reabierta sin asistencias previas afectadas. No se requirió motivo ni confirmación adicional.');return}
+  if(!fechaPendiente){fechaPendiente=true;document.getElementById('motivo-wrap').classList.toggle('hidden',reabrir&&registros===0);
+    document.getElementById('recuperar-wrap').classList.toggle('hidden',!reabrir||registros===0);
+    if(reabrir)document.getElementById('recuperar').checked=true;
+    ver('fecha-preview',reabrir?`${registros} asistencias y ${justificaciones} justificación asociada podrían recuperarse. Puedes desmarcar la recuperación.`:`${registros} asistencias quedarían invalidadas. Motivo obligatorio.`);return}
+  if((!reabrir||registros>0)&&!document.getElementById('motivo').value.trim()){alert('Indica el motivo institucional.');return}
+  ver('fecha-preview',`Decisión aplicada en ${alcance==='colegio'?'todo el colegio':seleccionadas+' secciones'} tras revalidar la versión. ${reabrir&&document.getElementById('recuperar').checked?'Asistencias recuperadas en la misma operación.':''}`)}
+</script></html>

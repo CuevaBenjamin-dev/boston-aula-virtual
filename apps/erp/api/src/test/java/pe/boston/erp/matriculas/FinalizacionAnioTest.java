@@ -21,7 +21,8 @@ import pe.boston.erp.personas.PersonasParaMatriculas;
 
 class FinalizacionAnioTest {
   private final JdbcTemplate db=mock(JdbcTemplate.class);
-  private final MatriculasController servicio=new MatriculasController(db,mock(PersonasParaMatriculas.class),mock(OfertaConsulta.class));
+  private final MatriculasController servicio=new MatriculasController(db,mock(PersonasParaMatriculas.class),
+      mock(OfertaConsulta.class),mock(pe.boston.erp.plataforma.IntegracionInstitucional.class));
   private OAuth2AuthenticationToken actor() {
     var token=new OidcIdToken("prueba",Instant.now().minusSeconds(1),Instant.now().plusSeconds(60),
       Map.of("sub","coordinacion-prueba","tipo","COORDINACION"));

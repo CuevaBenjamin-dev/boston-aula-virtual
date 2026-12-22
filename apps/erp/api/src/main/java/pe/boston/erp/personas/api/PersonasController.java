@@ -27,8 +27,9 @@ public class PersonasController {
   @GetMapping public Pagina buscar(@RequestParam(required=false) String buscar,
       @RequestParam(required=false) String condicion, @RequestParam(required=false) Boolean vigente,
       @RequestParam(defaultValue="0") int pagina, @RequestParam(defaultValue="15") int tamano,
+      @RequestParam(defaultValue="false") boolean incluirTutoresProvisionales,
       Authentication actor) {
-    return servicio.buscar(buscar,condicion,vigente,pagina,tamano,actor);
+    return servicio.buscar(buscar,condicion,vigente,pagina,tamano,incluirTutoresProvisionales,actor);
   }
   @PostMapping public ResponseEntity<Void> registrar(@RequestBody CrearPersona p, Authentication actor) {
     UUID id=servicio.registrar(p,actor);

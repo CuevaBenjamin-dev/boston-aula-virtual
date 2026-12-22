@@ -35,4 +35,18 @@
 | Análisis funcional | Completada | Ámbitos, vigencia del año documental, confirmación de tutor y publicación por edición. [Especificación](ESPECIFICACION.md#incremento-3b--libretas-siagie). |
 | Arquitectura | Completada | ERP V17, outbox de Identidad existente y SeaweedFS privado. [Modelo](MODELO_DATOS.md#v17--procesamiento-y-ediciones-siagie). |
 | Implementación | Completada | Procesamiento persistente, firmado, correcciones y registro privado de publicación. El acceso familiar se reserva para el incremento 4. |
-| Verificación y pruebas | Completada | Pruebas focalizadas, compilación y acceso autenticado local en V17 comprobados. El piloto manual del propietario queda pendiente. [Pruebas](PRUEBAS.md#incremento-3b). |
+| Verificación y pruebas | Completada | El piloto de incorporación de 17 libretas fue confirmado por el propietario. En V17 se verificó que Coordinación y Dirección pueden consultar la confirmación de tutoría del lote existente. Sigue pendiente la validación manual de la firma y su publicación. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#permisos-operativos-siagie). |
+
+La política v1.53 limita el PDF firmado a superponer imágenes. Se revirtió la corrección masiva tras respaldar y verificar las primeras versiones. Las 111 primeras ediciones están vigentes y la revisión visual individual queda a cargo del propietario. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#reversión-y-geometría-de-solo-imágenes--coordinación-v153).
+
+## Incremento 4
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | v1.50 define la emisión aleatoria y la custodia local. Se conserva la consulta de la última edición propia sin matrícula vigente. |
+| Análisis funcional | Completada | Acceso documental independiente de lo académico, con control de propiedad, publicación y estado de la cuenta en cada solicitud. |
+| Arquitectura | Completada | Identidad valida la cuenta, ERP autoriza el PDF de SeaweedFS y Aula entrega la información a la sesión. Se reutiliza la vista de publicaciones de V17. |
+| Implementación | Completada | V9 en Identidad, alta y recuperación con temporal, custodia local y habilitación de las 17 cuentas estudiantiles existentes. |
+| Verificación y pruebas | En progreso | Pruebas focalizadas y migración local verificadas. Las 17 publicaciones se conservaron. Pendiente el primer acceso manual real. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#contraseñas-temporales-estudiantiles--coordinación-v150). |
+
+En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional. La matrícula ordinaria conserva su entrega de contraseña temporal y cambio obligatorio. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-excepcional--coordinación-v158).

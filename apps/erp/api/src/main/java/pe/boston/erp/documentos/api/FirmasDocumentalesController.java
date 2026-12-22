@@ -126,7 +126,10 @@ public class FirmasDocumentalesController {
 
   @PostMapping("/versiones/{id}/autorizaciones")
   public ResponseEntity<Autorizacion> autorizar(@PathVariable UUID id,@RequestBody Autorizar datos,Authentication auth) {
-    return privado(uso.autorizar(direccion(auth),id,datos));
+    String responsable=actor(auth);
+    if (AccesoErp.coordinacion(auth) && !("TUTORIA".equals(datos.funcion()) && "LIBRETA_SIAGIE".equals(datos.tipoDocumental())))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Coordinación puede autorizar firmas de tutoría para libretas SIAGIE.");
+    return privado(uso.autorizar(responsable,id,datos));
   }
 
   @PostMapping("/autorizaciones/{id}/revocar")
@@ -147,7 +150,7 @@ public class FirmasDocumentalesController {
   private static String direccion(Authentication auth) {
     String actor=actor(auth);
     if (AccesoErp.coordinacion(auth))
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Dirección autoriza y revoca el uso de imágenes.");
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"La operación requiere el rol Dirección.");
     return actor;
   }
   private static <T> ResponseEntity<T> privado(T dato) {

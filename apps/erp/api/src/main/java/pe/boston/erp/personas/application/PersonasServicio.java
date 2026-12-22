@@ -100,11 +100,12 @@ public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.p
   }
 
   @Transactional(readOnly=true)
-  public Pagina buscar(String texto, String condicion, Boolean vigente, int pagina, int tamano, Authentication autenticacion) {
+  public Pagina buscar(String texto, String condicion, Boolean vigente, int pagina, int tamano,
+      boolean incluirTutoresProvisionales, Authentication autenticacion) {
     var actor=permisos.actor(autenticacion); permisos.gestionar(actor);
     if (pagina<0 || tamano<1 || tamano>50) throw new IllegalArgumentException("Paginación inválida");
     if (condicion!=null && !condicion.isBlank()) ReglasPersonas.condicion(condicion);
-    return repositorio.buscar(texto,condicion,vigente,pagina,tamano);
+    return repositorio.buscar(texto,condicion,vigente,pagina,tamano,incluirTutoresProvisionales);
   }
 
   @Transactional(readOnly=true)

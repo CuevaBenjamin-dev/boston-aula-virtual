@@ -103,13 +103,14 @@ function Directorio({ sesion, capacidades, estado }: {
     if (!capacidades.consultar) return
     const abortar = new AbortController()
     setCargando(true); setError('')
-    const q = new URLSearchParams({ pagina: String(pagina), tamano: '15' })
+    const q = new URLSearchParams({ pagina: String(pagina), tamano: '15', incluirTutoresProvisionales: 'true' })
     if (buscar.trim()) q.set('buscar', buscar.trim())
     if (condicion) q.set('condicion', condicion)
     if (vigente) q.set('vigente', vigente)
     const reloj = window.setTimeout(() => {
       void api<Pagina>('?' + q.toString(), sesion, { signal: abortar.signal })
-        .then(setDatos).catch(e => { if (!abortar.signal.aborted) setError(String(e.message ?? e)) })
+        .then(filas => { if (!abortar.signal.aborted) setDatos(filas) })
+        .catch(e => { if (!abortar.signal.aborted) setError(String(e.message ?? e)) })
         .finally(() => { if (!abortar.signal.aborted) setCargando(false) })
     }, 250)
     return () => { window.clearTimeout(reloj); abortar.abort() }
@@ -167,21 +168,28 @@ function Directorio({ sesion, capacidades, estado }: {
           <table className="per-directorio-tabla" aria-labelledby="per-resultados-titulo">
             <colgroup><col className="per-directorio-col-nombre" /><col className="per-directorio-col-doc" /><col /></colgroup>
             <thead><tr><th scope="col">Apellidos y nombres</th><th scope="col">Documento</th><th scope="col">Condiciones vigentes</th></tr></thead>
-            <tbody>{datos.resultados.map(p => <tr key={p.id}
-              className={ultimaPersona === p.id ? 'per-directorio-visitada' : undefined}
-              ref={ultimaPersona === p.id ? filaVisitada : undefined}>
-              <td><Link className="per-directorio-persona" to={p.id} onClick={e => {
-                if (!e.defaultPrevented && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
-                  setUltimaPersona(p.id)
-                }
-              }}>
-                {p.apellidos}, {p.nombres}
-              </Link></td>
-              <td className="per-directorio-documento">{p.documento ?? <span className="per-directorio-neutro">Sin documento principal</span>}</td>
-              <td><span className="etiqueta per-directorio-condicion">
-                {(p.condiciones.map(c => tiposCondicion.find(t => t.valor === c)?.texto ?? c).join(' · ') || 'Sin condición vigente').toLocaleUpperCase('es-PE')}
-              </span></td>
-            </tr>)}</tbody>
+            <tbody>{datos.resultados.map(p => {
+              const ruta = p.tutorProvisionalSiagie ? 'tutores-siagie/' + p.id : p.id
+              const condiciones = p.tutorProvisionalSiagie ? 'Docente provisional'
+                : p.condiciones.map(c => tiposCondicion.find(t => t.valor === c)?.texto ?? c).join(' · ') || 'Sin condición vigente'
+              return <tr key={ruta}
+                className={ultimaPersona === ruta ? 'per-directorio-visitada' : undefined}
+                ref={ultimaPersona === ruta ? filaVisitada : undefined}>
+                <td><Link className="per-directorio-persona" to={ruta} onClick={e => {
+                  if (!e.defaultPrevented && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+                    setUltimaPersona(ruta)
+                  }
+                }}>
+                  {p.apellidos}, {p.nombres}
+                </Link></td>
+                <td className="per-directorio-documento">{p.documento ?? <span className="per-directorio-neutro">
+                  {p.tutorProvisionalSiagie ? 'Documento pendiente' : 'Sin documento principal'}
+                </span>}</td>
+                <td><span className="etiqueta per-directorio-condicion">
+                  {condiciones.toLocaleUpperCase('es-PE')}
+                </span></td>
+              </tr>
+            })}</tbody>
           </table>
         </div>}
         {!error && !!datos?.total && <div className="per-directorio-pie">
@@ -508,6 +516,6 @@ export function PersonasModulo({ sesion }: { sesion: Sesion }) {
   if (!capacidades) return <p role="status">Cargando Personas…</p>
   return <Routes><Route index element={<Directorio sesion={sesion} capacidades={capacidades} estado={estadoDirectorio} />} />
     <Route path="nueva" element={<Registro sesion={sesion} capacidades={capacidades} />} />
+    <Route path="tutores-siagie/:id" element={capacidades.consultar ? <FichaTutorSiagie sesion={sesion} /> : <Aviso mensaje="Consulta reservada al directorio institucional." />} />
     <Route path=":id" element={<Ficha sesion={sesion} capacidades={capacidades} />} /></Routes>
 }
-    <Route path="tutores-siagie/:id" element={capacidades.consultar ? <FichaTutorSiagie sesion={sesion} /> : <Aviso mensaje="Consulta reservada al directorio institucional." />} />

@@ -1,5 +1,11 @@
 :80 {
   encode zstd gzip
+  handle /api/identidad/familiar/* {
+    request_body {
+      max_size 16KB
+    }
+    reverse_proxy identidad:9000
+  }
   handle /api/* {
     reverse_proxy api-aula:8080
   }

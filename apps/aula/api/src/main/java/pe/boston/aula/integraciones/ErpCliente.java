@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,6 +45,25 @@ import org.springframework.stereotype.Component;
     var res=http.send(req,HttpResponse.BodyHandlers.ofString());
     if(res.statusCode()!=200) throw new IllegalStateException("ERP: HTTP "+res.statusCode());
     return json.readTree(res.body());
+  }
+  public byte[] documentoPropio(String credencial, UUID edicion) {
+    String ruta="/api/erp/v1/integracion/documentos-propios";
+    if (edicion!=null) ruta+="/"+edicion;
+    HttpRequest solicitud=HttpRequest.newBuilder(URI.create(erpUrl+ruta)).timeout(Duration.ofSeconds(12))
+      .header("Authorization","Bearer "+credencial).GET().build();
+    try {
+      var respuesta=http.send(solicitud,HttpResponse.BodyHandlers.ofByteArray());
+      if (respuesta.statusCode()==200) return respuesta.body();
+      if (respuesta.statusCode()==404) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Documento no disponible");
+      if (respuesta.statusCode()==401) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Vuelve a iniciar sesión");
+      if (respuesta.statusCode()==403) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Acceso documental no habilitado");
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Documentos temporalmente no disponibles");
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Comunicación con ERP interrumpida");
+    } catch (IOException error) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Documentos temporalmente no disponibles");
+    }
   }
   public byte[] asistencia(String metodo,String ruta,byte[] cuerpo,String tipo,String sub,String rol,String persona) throws Exception {
     try {

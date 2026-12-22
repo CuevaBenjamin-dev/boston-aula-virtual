@@ -98,7 +98,8 @@ import org.springframework.web.bind.annotation.RestController;
     if("ESTUDIANTE".equals(tipo)||"DOCENTE".equals(tipo)) filas.addAll(db.queryForList("""
       SELECT id,NULL::uuid AS clase_id,'ASISTENCIA' AS tipo,mensaje,creada_en,leida_en,
         'Asistencia' AS tema,NULL::timestamptz AS inicio,
-        'Asistencia' AS asignatura,'' AS grado,'' AS seccion,TRUE AS puede_abrir
+        'Asistencia' AS asignatura,'' AS grado,'' AS seccion,TRUE AS puede_abrir,
+        registro_id,justificacion_id,salida_id,fecha AS fecha_asistencia
       FROM notificaciones_asistencia
       WHERE destinatario_tipo=? AND destinatario_erp_id=?
       ORDER BY creada_en DESC LIMIT 100

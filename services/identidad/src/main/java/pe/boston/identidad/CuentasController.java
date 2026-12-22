@@ -18,7 +18,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController @RequestMapping("/api/identidad") public class CuentasController {
   private final JdbcTemplate db; private final PasswordEncoder encoder; private final Restablecimiento restablecimiento; private final SecureRandom aleatorio=new SecureRandom();
-  public CuentasController(JdbcTemplate db,PasswordEncoder encoder,Restablecimiento restablecimiento) { this.db=db;this.encoder=encoder;this.restablecimiento=restablecimiento; }
+  private final TemporalesEstudiantiles temporales;
+  private final CustodiaSiagie custodia;
+  private final IntegracionCuentasController integracion;
+  public CuentasController(JdbcTemplate db,PasswordEncoder encoder,Restablecimiento restablecimiento,
+      TemporalesEstudiantiles temporales,CustodiaSiagie custodia,IntegracionCuentasController integracion) {
+    this.db=db;this.encoder=encoder;this.restablecimiento=restablecimiento;
+    this.temporales=temporales;this.custodia=custodia;this.integracion=integracion;
+  }
   public record Nueva(String usuario,String claveInicial,String tipo,UUID referenciaErp,boolean developer) {}
   public record NuevaDocente(String usuario,String claveInicial,UUID referenciaErp) {}
   public record Suspension(boolean activo) {}
@@ -31,14 +38,40 @@ import org.springframework.web.server.ResponseStatusException;
     if(actor==null||actor.getClaimAsString("cuenta_id")==null) throw new AccessDeniedException("Cuenta requerida");
     if(d.claveActual()==null||d.nuevaClave()==null||d.nuevaClave().length()<5) throw new IllegalArgumentException("Contraseña inválida; usa al menos 5 caracteres");
     UUID id=UUID.fromString(actor.getClaimAsString("cuenta_id"));
-    var actual=db.queryForMap("SELECT clave_hash,activo FROM cuentas WHERE id=? FOR UPDATE",id);
+    var actual=db.queryForMap("SELECT clave_hash,activo,usuario,tipo FROM cuentas WHERE id=? FOR UPDATE",id);
     if(!Boolean.TRUE.equals(actual.get("activo"))) throw new AccessDeniedException("Cuenta suspendida");
     if(!encoder.matches(d.claveActual(),(String)actual.get("clave_hash"))) throw new IllegalArgumentException("Contraseña actual incorrecta");
+    if ("ESTUDIANTE".equals(actual.get("tipo")) && d.nuevaClave().equals(actual.get("usuario")))
+      throw new IllegalArgumentException("La contraseña debe ser distinta del usuario");
     db.update("UPDATE cuentas SET clave_hash=?,intentos_fallidos=0,bloqueado_hasta=NULL,sesion_version=sesion_version+1 WHERE id=?",encoder.encode(d.nuevaClave()),id);
-    db.update("DELETE FROM oauth2_authorization WHERE principal_name=(SELECT usuario FROM cuentas WHERE id=?)",id);
+    temporales.revocar(id,(String)actual.get("usuario"));
+    custodia.actualizar((String)actual.get("usuario"),null);
     auditar(id,"CLAVE_CAMBIADA");
   }
   @GetMapping("/cuentas") public List<Map<String,Object>> listar() { return db.queryForList("SELECT id,usuario,tipo,referencia_erp,activo,developer,tesoreria,creado_en FROM cuentas ORDER BY creado_en DESC LIMIT 200"); }
+  @GetMapping("/documentos/estado") @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void estadoDocumental(@AuthenticationPrincipal Jwt actor) {
+    if (actor == null || !Boolean.TRUE.equals(actor.getClaim("documentos_propios"))
+        || actor.getClaimAsString("cuenta_id") == null
+        || !Boolean.TRUE.equals(db.queryForObject("""
+          SELECT EXISTS(SELECT 1 FROM cuentas WHERE id=? AND referencia_erp=? AND tipo='ESTUDIANTE'
+            AND activo AND NOT resguardo_siagie AND NOT cambio_clave_obligatorio AND sesion_version=?)
+          """,Boolean.class,UUID.fromString(actor.getClaimAsString("cuenta_id")),
+          UUID.fromString(actor.getClaimAsString("referencia_erp")),((Number)actor.getClaim("sesion_version")).intValue())))
+      throw new AccessDeniedException("Acceso documental no habilitado");
+  }
+
+  @GetMapping("/administracion/cuentas")
+  public Map<String,Object> administracion(@RequestParam(defaultValue="") String usuario,
+      @RequestParam(defaultValue="0") int pagina) {
+    if (pagina < 0 || usuario.length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    String filtro=usuario.strip().toLowerCase(java.util.Locale.ROOT);
+    var filas=db.queryForList("""
+      SELECT id,usuario,tipo,activo,resguardo_siagie,cambio_clave_obligatorio FROM cuentas
+      WHERE strpos(usuario,?) > 0 OR ?='' ORDER BY usuario,id LIMIT 26 OFFSET ?
+      """,filtro,filtro,25L*pagina);
+    return Map.of("cuentas",filas.stream().limit(25).toList(),"haySiguiente",filas.size()>25);
+  }
   @GetMapping("/estado/{id}") public Map<String,Object> activo(@PathVariable UUID id) {
     var encontrados=db.query("SELECT activo,sesion_version FROM cuentas WHERE id=?",(rs,n)->Map.<String,Object>of("activo",rs.getBoolean("activo"),"sesionVersion",rs.getInt("sesion_version")),id);
     return encontrados.isEmpty()?Map.of("activo",false,"sesionVersion",-1):encontrados.getFirst();
@@ -54,13 +87,30 @@ import org.springframework.web.server.ResponseStatusException;
     return crear(new Nueva(d.usuario(),d.claveInicial(),"DOCENTE",d.referenciaErp(),false));
   }
   @PutMapping("/cuentas/{id}/estado") @Transactional public void estado(@PathVariable UUID id,@RequestBody Suspension d) {
-    int filas=db.update("UPDATE cuentas SET activo=?,sesion_version=sesion_version+1 WHERE id=? AND (NOT ? OR NOT resguardo_siagie)",
-      d.activo(),id,d.activo());
-    if (filas==0 && d.activo() && Boolean.TRUE.equals(db.queryForObject(
-        "SELECT EXISTS(SELECT 1 FROM cuentas WHERE id=? AND resguardo_siagie)",Boolean.class,id)))
+    var filas=db.queryForList("SELECT usuario,resguardo_siagie FROM cuentas WHERE id=? FOR UPDATE",id);
+    if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    if (d.activo() && Boolean.TRUE.equals(filas.getFirst().get("resguardo_siagie")))
       throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta SIAGIE requiere activación segura");
+    db.update("UPDATE cuentas SET activo=?,bloqueo_administrativo=?,sesion_version=sesion_version+1 WHERE id=?",
+      d.activo(),!d.activo(),id);
     auditar(id,d.activo()?"CUENTA_ACTIVADA":"CUENTA_SUSPENDIDA");
-    if(!d.activo()) db.update("DELETE FROM oauth2_authorization WHERE principal_name=(SELECT usuario FROM cuentas WHERE id=?)",id);
+    if(!d.activo()) temporales.revocar(id,(String)filas.getFirst().get("usuario"));
+  }
+  @PostMapping("/cuentas/{id}/habilitar-estudiante") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
+  public void habilitarEstudiante(@PathVariable UUID id,@AuthenticationPrincipal Jwt actor) {
+    var filas=db.queryForList("""
+      SELECT referencia_erp,usuario FROM cuentas WHERE id=? AND tipo='ESTUDIANTE' AND resguardo_siagie FOR UPDATE
+      """,id);
+    if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    db.update("UPDATE cuentas SET bloqueo_administrativo=false WHERE id=?",id);
+    var cuenta=filas.getFirst();
+    integracion.estudianteSiagie((UUID)cuenta.get("referencia_erp"),(String)cuenta.get("usuario"),actor.getSubject());
+  }
+  @PostMapping("/cuentas/{id}/clave-temporal") @Transactional
+  public org.springframework.http.ResponseEntity<TemporalesEstudiantiles.Emision> claveTemporal(
+      @PathVariable UUID id,@AuthenticationPrincipal Jwt actor) {
+    return org.springframework.http.ResponseEntity.ok()
+      .cacheControl(org.springframework.http.CacheControl.noStore()).body(temporales.restablecer(id,actor.getSubject()));
   }
   @PostMapping("/cuentas/{id}/recuperacion") public Map<String,String> recuperacion(@PathVariable UUID id) {
     byte[] bytes=new byte[32]; aleatorio.nextBytes(bytes); String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

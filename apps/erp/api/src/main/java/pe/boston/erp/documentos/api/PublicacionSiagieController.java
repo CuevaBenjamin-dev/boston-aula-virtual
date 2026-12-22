@@ -34,6 +34,11 @@ public class PublicacionSiagieController {
     return privado(libretas.grupos(propietario(lote,auth),lote));
   }
 
+  @GetMapping("/tutorias-pendientes")
+  ResponseEntity<List<?>> tutoriasPendientes(@PathVariable UUID lote,Authentication auth) {
+    return privado(libretas.tutoriasPendientes(propietario(lote,auth),lote));
+  }
+
   @PostMapping("/reanudar")
   ResponseEntity<Void> reanudar(@PathVariable UUID lote,Authentication auth) {
     libretas.reanudar(propietario(lote,auth),lote);
@@ -49,9 +54,8 @@ public class PublicacionSiagieController {
   @PostMapping("/{posicion}/tutor")
   ResponseEntity<Void> confirmarTutor(@PathVariable UUID lote,@PathVariable int posicion,
       @RequestBody ConfirmarTutor datos,Authentication auth) {
-    String actor=actor(auth);
-    if (AccesoErp.coordinacion(auth)) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Dirección autoriza la firma del tutor");
-    libretas.confirmarTutor(propietario(lote,auth),actor,lote,posicion,datos);
+    String responsable=actor(auth);
+    libretas.confirmarTutor(propietario(lote,auth),responsable,lote,posicion,datos);
     return aceptado();
   }
 
@@ -60,6 +64,12 @@ public class PublicacionSiagieController {
       @RequestBody Correccion datos,Authentication auth) {
     libretas.corregir(propietario(lote,auth),actor(auth),lote,posicion,datos);
     return aceptado();
+  }
+
+  @PostMapping("/{posicion}/reparar-geometria/{edicion}")
+  ResponseEntity<Map<String,UUID>> repararGeometria(@PathVariable UUID lote,@PathVariable int posicion,
+      @PathVariable UUID edicion,Authentication auth) {
+    return privado(Map.of("id",libretas.repararGeometria(propietario(lote,auth),actor(auth),lote,posicion,edicion)));
   }
 
   @GetMapping("/{posicion}/ediciones")

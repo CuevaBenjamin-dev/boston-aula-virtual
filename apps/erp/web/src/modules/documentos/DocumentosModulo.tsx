@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { erp, tokenCsrf } from '../../shared/api/erp'
 import type { Sesion } from '../../shared/api/sesion'
 import { FirmasDocumentales } from './FirmasDocumentales'
-import { CamposCarga, DetalleProceso, ResumenProceso, estadoLibreta, opcionesLote, useAvances } from './ProcesamientoSiagie'
+import { CamposCarga, DetalleProceso, ResumenProceso, estadoLibreta, opcionesLote, useAvances, useTutoriasPendientes } from './ProcesamientoSiagie'
 import './documentos.css'
 
 const ruta = '/documentos/siagie/lotes'
@@ -86,13 +86,9 @@ async function subir(id: string, posicion: number, archivo: File) {
   if (!respuesta.ok) throw new Error('No se pudo recibir el PDF ' + posicion + ' (' + respuesta.status + ').')
 }
 
-function EstadoIncorporacion({ motivo }: { motivo: string | null }) {
+function EstadoIncorporacion() {
   return <div className="doc-incorporacion">
     <span className="per-chip">Incorporación completada</span>
-    {motivo && <div className="doc-regularizacion">
-      <b>Datos pendientes de regularización</b>
-      <span>{motivo}</span>
-    </div>}
   </div>
 }
 
@@ -108,7 +104,7 @@ function Detalle({ archivo, incorporacion }: { archivo: Archivo; incorporacion?:
     <Fragment key={clave}><dt>{nombre}</dt><dd>{etiqueta(diagnostico.conciliacion?.[clave]?.estado ?? 'DATOS_INSUFICIENTES')}</dd></Fragment>)}</dl>
   return <section className="per-panel" aria-labelledby="doc-detalle">
     <div className="per-panel-cabecera"><h3 id="doc-detalle" ref={titulo} tabIndex={-1}>Diagnóstico del PDF {archivo.posicion}</h3></div>
-    {incorporacion && <EstadoIncorporacion motivo={incorporacion.motivo} />}
+    {incorporacion && <EstadoIncorporacion />}
     {diagnostico.codigo && <p className="per-texto">{etiqueta(diagnostico.codigo)}</p>}
     {diagnostico.posibleDuplicadoDocumental && <p className="per-aviso">Posible duplicado documental con contenido diferente.</p>}
     {diagnostico.metadatosIncompletos && <p className="per-texto">Faltan metadatos para identificar el documento.</p>}
@@ -181,6 +177,7 @@ function LibretasSiagie({ sesion }: { sesion: Sesion }) {
   const automatizado = lote?.modoPublicacion != null
   const baseProceso = automatizado && loteId && estadoLote === 'TERMINADO' ? ruta + '/' + loteId + '/libretas' : undefined
   const proceso = useAvances(baseProceso, sesion)
+  const tutorias = useTutoriasPendientes(baseProceso, sesion, proceso.datos?.avances)
   const requiereArchivos = !recibiendo || pendientes.length > 0
   const seleccionValida = recibiendo ? archivos.length === pendientes.length : archivos.length > 0 && archivos.length <= maximo
 
@@ -391,7 +388,8 @@ function LibretasSiagie({ sesion }: { sesion: Sesion }) {
       <p role="status">{lote.terminados} de {lote.cantidad} revisados</p>
       <progress aria-label="PDF revisados" value={lote.terminados} max={lote.cantidad} />
       {baseProceso && <ResumenProceso key={baseProceso} base={baseProceso} sesion={sesion}
-        datos={proceso.datos} error={proceso.error} recargar={proceso.recargar} />}
+        datos={proceso.datos} error={proceso.error} tutorias={tutorias.datos} errorTutorias={tutorias.error}
+        modo={lote.modoPublicacion} recargar={proceso.recargar} />}
       <p className="per-texto">
         {['REVISION', 'DIAGNOSTICADO', 'DUPLICADO', 'ERROR'].map(estado =>
           lote.archivos.filter(a => a.estado === estado).length + ' · ' + etiqueta(estado)).join(' / ')}
@@ -421,7 +419,7 @@ function LibretasSiagie({ sesion }: { sesion: Sesion }) {
             {avance && <small><strong>{estadoLibreta(avance.estado)}</strong>{avance.motivo && ' · ' + avance.motivo}</small>}
             {revisiones.get(a.posicion) && <small>{revisiones.get(a.posicion)}</small>}
             {incorporacion && <>
-              <EstadoIncorporacion motivo={incorporacion.motivo} />
+              <EstadoIncorporacion />
               {incorporacion.cuentaEstudiante && <small>
                 Cuenta de estudiante · {estadoCuenta[incorporacion.cuentaEstudiante]}
               </small>}
@@ -438,7 +436,9 @@ function LibretasSiagie({ sesion }: { sesion: Sesion }) {
     {archivoActivo && <Detalle archivo={archivoActivo} incorporacion={incorporados.get(archivoActivo.posicion)} />}
     {baseProceso && avanceActivo && archivoActivo &&
       <DetalleProceso key={baseProceso + '/' + avanceActivo.posicion} base={baseProceso} avance={avanceActivo}
-        sesion={sesion} recargar={proceso.recargar} zonaTutor={archivoActivo.diagnostico?.pdf?.tutor[0]}
+        sesion={sesion} recargar={proceso.recargar}
+        tutoriaEnResumen={tutorias.datos.some(t => t.posiciones.includes(avanceActivo.posicion))}
+        zonaTutor={archivoActivo.diagnostico?.pdf?.tutor[0]}
         zonaDireccion={archivoActivo.diagnostico?.pdf?.direccion[0]} />}
     {puedeIncorporar && archivoActivo && esCandidato(archivoActivo) && !incorporados.has(archivoActivo.posicion) &&
       <section className="per-panel" aria-label={'Incorporación del PDF ' + archivoActivo.posicion}>

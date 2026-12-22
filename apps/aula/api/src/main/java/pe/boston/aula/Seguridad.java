@@ -5,6 +5,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,7 +58,16 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
       @Value("${BOSTON_PUBLIC_URL:http://localhost:8088}") String publico) throws Exception {
     http.authorizeHttpRequests(a -> a
       .requestMatchers("/actuator/health", "/error", "/oauth2/**", "/login/**").permitAll()
-      .requestMatchers("/api/**").authenticated()
+      .requestMatchers(HttpMethod.GET, "/api/sesion", "/api/aula/perfil", "/api/aula/perfil/foto",
+        "/api/aula/documentos", "/api/aula/documentos/{edicion}").authenticated()
+      .requestMatchers(HttpMethod.POST, "/api/aula/perfil/foto", "/api/aula/cuentas/mi-clave").authenticated()
+      .requestMatchers("/api/**").access((auth, contexto) -> {
+        var actual=auth.get();
+        boolean estudiante=actual.getPrincipal() instanceof OidcUser usuario
+          && "ESTUDIANTE".equals(usuario.getClaimAsString("tipo"));
+        return new AuthorizationDecision(actual.isAuthenticated()
+          && !(actual instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) && !estudiante);
+      })
       .anyRequest().denyAll())
       .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), request -> request.getRequestURI().startsWith("/api/")))
       .oauth2Login(o -> o.defaultSuccessUrl("http://localhost:8088/", true).failureHandler((request,response,error) -> {

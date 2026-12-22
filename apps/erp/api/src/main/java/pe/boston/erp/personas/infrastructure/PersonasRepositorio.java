@@ -30,7 +30,7 @@ public class PersonasRepositorio {
   private static final RowMapper<Resumen> RESUMEN = (rs, n) -> new Resumen(
     rs.getObject("id", UUID.class), rs.getString("nombres"), rs.getString("apellidos"),
     rs.getString("documento"), rs.getString("condiciones") == null ? List.of()
-      : List.of(rs.getString("condiciones").split(",")));
+      : List.of(rs.getString("condiciones").split(",")), rs.getBoolean("tutor_provisional"));
 
   public boolean existe(UUID id) {
     return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM per_personas WHERE id=?)", Boolean.class, id));
@@ -110,18 +110,22 @@ public class PersonasRepositorio {
       t.codigo(),t.nombre(),t.patron(),t.activo());
   }
 
-  public Pagina buscar(String texto, String condicion, Boolean vigente, int pagina, int tamano) {
+  public Pagina buscar(String texto, String condicion, Boolean vigente, int pagina, int tamano,
+      boolean incluirTutoresProvisionales) {
+    String termino = texto == null ? "" : texto.trim();
+    String nombres = "position(" + BusquedaTexto.sql("?") + " in "
+      + BusquedaTexto.sql("p.nombres||' '||p.apellidos") + ")>0 OR position("
+      + BusquedaTexto.sql("?") + " in " + BusquedaTexto.sql("p.apellidos||' '||p.nombres") + ")>0";
     var donde = new StringBuilder(" WHERE 1=1");
     var params = new ArrayList<Object>();
-    if (texto != null && !texto.isBlank()) {
-      donde.append(" AND (position(" + BusquedaTexto.sql("?") + " in "
-        + BusquedaTexto.sql("concat_ws(' ',p.nombres,p.apellidos)") + ")>0 OR position("
-        + BusquedaTexto.sql("?") + " in " + BusquedaTexto.sql("concat_ws(' ',p.apellidos,p.nombres)")
-        + ")>0 OR EXISTS (SELECT 1 FROM per_documentos d WHERE d.persona_id=p.id AND d.vigente_hasta IS NULL AND position("
+    if (!termino.isEmpty()) {
+      donde.append(" AND (" + nombres
+        + " OR EXISTS (SELECT 1 FROM per_documentos d WHERE d.persona_id=p.id AND d.vigente_hasta IS NULL AND position("
         + BusquedaTexto.sql("?") + " in " + BusquedaTexto.sql("d.numero_normalizado") + ")>0))");
-      params.add(texto.trim()); params.add(texto.trim()); params.add(texto.trim());
+      params.add(termino); params.add(termino); params.add(termino);
     }
-    if (condicion != null && !condicion.isBlank()) {
+    boolean filtraCondicion = condicion != null && !condicion.isBlank();
+    if (filtraCondicion) {
       if ("APODERADO".equals(condicion)) {
         donde.append(" AND EXISTS (SELECT 1 FROM per_apoderamientos a WHERE a.apoderado_id=p.id");
         if (Boolean.TRUE.equals(vigente)) donde.append(" AND a.periodo @> now()");
@@ -134,19 +138,44 @@ public class PersonasRepositorio {
         if (Boolean.FALSE.equals(vigente)) donde.append(" AND NOT c.periodo @> now()");
         donde.append(")");
       }
+    } else if (incluirTutoresProvisionales && vigente != null) {
+      String periodo = vigente ? "periodo @> now()" : "NOT periodo @> now()";
+      donde.append(" AND (EXISTS (SELECT 1 FROM per_condiciones WHERE persona_id=p.id AND " + periodo
+        + ") OR EXISTS (SELECT 1 FROM per_apoderamientos WHERE apoderado_id=p.id AND " + periodo + "))");
     }
-    long total = jdbc.queryForObject("SELECT count(*) FROM per_personas p" + donde, Long.class, params.toArray());
-    var select = "SELECT p.id,p.nombres,p.apellidos,(SELECT d.numero_normalizado FROM per_documentos d WHERE d.persona_id=p.id AND d.principal AND d.vigente_hasta IS NULL LIMIT 1) documento, "
-      + "(SELECT string_agg(DISTINCT x.tipo, ',') FROM (SELECT c.tipo FROM per_condiciones c WHERE c.persona_id=p.id AND c.periodo @> now() UNION ALL SELECT 'APODERADO' FROM per_apoderamientos a WHERE a.apoderado_id=p.id AND a.periodo @> now()) x) condiciones "
-      + "FROM per_personas p" + donde;
-    if (texto != null && !texto.isBlank()) {
+    String fichas = """
+      SELECT p.id,p.nombres,p.apellidos,
+        (SELECT d.numero_normalizado FROM per_documentos d
+          WHERE d.persona_id=p.id AND d.principal AND d.vigente_hasta IS NULL LIMIT 1) documento,
+        (SELECT string_agg(DISTINCT x.tipo, ',') FROM (
+          SELECT c.tipo FROM per_condiciones c WHERE c.persona_id=p.id AND c.periodo @> now()
+          UNION ALL SELECT 'APODERADO' FROM per_apoderamientos a WHERE a.apoderado_id=p.id AND a.periodo @> now()
+        ) x) condiciones, false tutor_provisional
+      FROM per_personas p
+      """ + donde;
+    if (incluirTutoresProvisionales && !Boolean.TRUE.equals(vigente)
+        && (!filtraCondicion || "DOCENTE".equals(condicion))) {
+      fichas += """
+         UNION ALL SELECT p.id,p.nombres,p.apellidos,NULL::text,NULL::text,true
+         FROM doc_siagie_tutores p WHERE p.persona_id IS NULL
+        """;
+      if (!termino.isEmpty()) {
+        fichas += " AND (" + nombres + ")";
+        params.add(termino); params.add(termino);
+      }
+    }
+    String origen = " FROM (" + fichas + ") p";
+    long total = jdbc.queryForObject("SELECT count(*)" + origen, Long.class, params.toArray());
+    String select = "SELECT p.*" + origen;
+    if (!termino.isEmpty()) {
       select += " ORDER BY CASE WHEN starts_with(" + BusquedaTexto.sql("p.nombres") + ","
         + BusquedaTexto.sql("?") + ") THEN 0 WHEN starts_with(" + BusquedaTexto.sql("p.apellidos")
-        + "," + BusquedaTexto.sql("?") + ") THEN 1 ELSE 2 END,p.apellidos,p.nombres,p.id";
-      params.add(texto.trim()); params.add(texto.trim());
-    } else select += " ORDER BY p.apellidos,p.nombres,p.id";
+        + "," + BusquedaTexto.sql("?") + ") THEN 1 ELSE 2 END,";
+      params.add(termino); params.add(termino);
+    } else select += " ORDER BY ";
+    select += "p.apellidos,p.nombres,p.id,p.tutor_provisional";
     select += " LIMIT ? OFFSET ?";
-    params.add(tamano); params.add(pagina * tamano);
+    params.add(tamano); params.add((long) pagina * tamano);
     return new Pagina(jdbc.query(select, RESUMEN, params.toArray()), total, pagina, tamano);
   }
 

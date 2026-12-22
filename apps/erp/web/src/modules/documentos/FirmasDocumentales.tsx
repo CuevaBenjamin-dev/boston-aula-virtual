@@ -117,14 +117,16 @@ function FormularioImagen({ nueva, guardar, ocupado }: { nueva: boolean; guardar
 function Autorizaciones({ sesion, titular, version, revision, operar, ocupado }: {
   sesion: Sesion; titular: Titular; version: Version; revision: number; operar: Operar; ocupado: boolean
 }) {
+  const direccion = sesion.rol === 'DIRECCION'
+  const puedeAutorizar = titular.origen !== 'PENDIENTE' &&
+    (direccion || (sesion.rol === 'COORDINACION' && titular.origen !== 'INSTITUCIONAL'))
   const [anio, setAnio] = useState(Number(version.desde.slice(0,4)))
-  const [funcion, setFuncion] = useState('DIRECCION')
+  const [funcion, setFuncion] = useState(direccion ? 'DIRECCION' : 'TUTORIA')
   const [revocar, setRevocar] = useState<string>()
   const consulta = usarConsulta<Autorizacion[]>('/versiones/' + version.id + '/autorizaciones', sesion, revision)
-  const tutorias = usarConsulta<TutorPlaneado>(funcion === 'TUTORIA' && anio >= 2000 && anio <= 2100
+  const tutorias = usarConsulta<TutorPlaneado>(puedeAutorizar && funcion === 'TUTORIA' && anio >= 2000 && anio <= 2100
     ? '/tutorias?anio=' + anio : null, sesion, revision)
   const opciones = tutorias?.datos?.tutorias.filter(t => t.titularId === titular.id) ?? []
-  const direccion = sesion.rol === 'DIRECCION'
   function autorizar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const d = new FormData(e.currentTarget)
@@ -162,11 +164,11 @@ function Autorizaciones({ sesion, titular, version, revision, operar, ocupado }:
       </form>}
     </div>)}
     {titular.origen === 'PENDIENTE' && <p className="per-texto">Concilia el titular para habilitar la autorización de uso.</p>}
-    {direccion && titular.origen !== 'PENDIENTE' && <form className="doc-formulario" onSubmit={autorizar}>
+    {puedeAutorizar && <form className="doc-formulario" onSubmit={autorizar}>
       <div className="per-formulario">
-        <label className="per-campo">Tipo documental<input name="tipoDocumental" defaultValue="LIBRETA_SIAGIE" required maxLength={50} /></label>
+        <label className="per-campo">Tipo documental<input name="tipoDocumental" defaultValue="LIBRETA_SIAGIE" readOnly={!direccion} required maxLength={50} /></label>
         <label className="per-campo">Función<select value={funcion} onChange={e => setFuncion(e.target.value)}>
-          <option value="DIRECCION">Dirección</option>
+          {direccion && <option value="DIRECCION">Dirección</option>}
           {titular.origen !== 'INSTITUCIONAL' && <option value="TUTORIA">Tutoría</option>}
         </select></label>
         <label className="per-campo">Año de autorización<input type="number" required min={2000} max={2100} value={anio || ''} onChange={e => setAnio(Number(e.target.value))} /></label>

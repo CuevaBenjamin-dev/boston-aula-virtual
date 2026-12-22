@@ -572,9 +572,9 @@
 .auth-story-copy{max-width:760px;padding:55px 0 70px}
 .auth-kicker,.auth-step,.auth-story-footer,.auth-entry-footer{font-size:11px;font-weight:700;letter-spacing:2.4px}
 .auth-kicker{display:block;margin-bottom:27px;color:#a6bfd8}
-.auth-story h1{margin:0;color:#fff;font:900 clamp(76px,7.5vw,150px)/.91 Impact,'Arial Narrow',sans-serif;letter-spacing:-1.5px}
-.auth-story h1 span,.auth-entry h2 span{color:#f35c0b}
-.auth-story-copy p{max-width:480px;margin:34px 0 0;color:#d2e0ef;font-size:16px;line-height:1.55}
+.auth-story .auth-story-titular{margin:0;color:#fff;font:900 clamp(76px,7.5vw,150px)/.91 Impact,'Arial Narrow',sans-serif;letter-spacing:-1.5px}
+.auth-story .auth-story-titular span,.auth-entry h2 span{color:#f35c0b}
+.auth-story-copy p:not(.auth-story-titular){max-width:480px;margin:34px 0 0;color:#d2e0ef;font-size:16px;line-height:1.55}
 .auth-story-footer{display:flex;justify-content:space-between;gap:20px;padding-top:18px;border-top:1px solid rgba(255,255,255,.26);color:#aac1d9;font-size:10px}
 .auth-entry{display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:100vh;padding:clamp(36px,5vw,86px);border-top:8px solid #f9f8f6}
 .auth-entry-inner{width:min(100%,440px);margin:auto}
@@ -583,10 +583,12 @@
 .auth-entry-inner>p{max-width:360px;margin:0 0 34px;color:#55708c;font-size:16px;line-height:1.55}
 .auth-submit{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;min-height:59px;padding:16px 20px;border:1px solid #174f8b;border-radius:3px;background:#174f8b;color:#fff;font-size:14px;font-weight:700;transition:background .18s,border-color .18s}
 .auth-submit:hover{background:#103d70;border-color:#103d70}.auth-submit:focus-visible{outline:3px solid #f35c0b;outline-offset:3px}.auth-submit span:last-child{font-size:24px;line-height:1}
+.auth-registrar{margin-top:14px;background:#f35c0b;border-color:#f35c0b;color:#0c2542}
+.auth-registrar:hover{background:#ed5100;border-color:#ed5100}
 .auth-entry-note{margin-top:24px;padding-top:20px;border-top:1px solid #d6e0e8;color:#55708c;font-size:12px;line-height:1.5}
 .auth-entry-footer{align-self:center;margin-top:45px;color:#7890a8;font-size:9px}
-@media(max-width:900px){.auth-page{grid-template-columns:1fr}.auth-story{min-height:350px;padding:30px 36px}.auth-story-copy{padding:48px 0 30px}.auth-story h1{font-size:clamp(58px,11vw,96px)}.auth-story-copy p{margin-top:16px}.auth-entry{min-height:auto;padding:50px 36px 42px}.auth-entry-inner{margin:0 auto}.auth-entry-footer{margin-top:55px}}
-@media(max-width:520px){.auth-story{min-height:0;padding:24px}.auth-logo{gap:12px}.auth-logo-letters span{width:31px;height:31px;font-size:24px}.auth-logo strong{font-size:11px}.auth-logo small{font-size:7px;letter-spacing:2.7px}.auth-story-copy{padding:26px 0 0}.auth-kicker{margin-bottom:12px;font-size:8px;letter-spacing:1.5px}.auth-story h1{font-size:clamp(47px,11vw,60px)}.auth-story-copy p,.auth-story-footer{display:none}.auth-entry{padding:38px 24px 30px}.auth-entry h2{font-size:52px}.auth-entry-inner>p{font-size:14px}}
+@media(max-width:900px){.auth-page{grid-template-columns:1fr}.auth-story{min-height:350px;padding:30px 36px}.auth-story-copy{padding:48px 0 30px}.auth-story .auth-story-titular{font-size:clamp(58px,11vw,96px)}.auth-story-copy p:not(.auth-story-titular){margin-top:16px}.auth-entry{min-height:auto;padding:50px 36px 42px}.auth-entry-inner{margin:0 auto}.auth-entry-footer{margin-top:55px}}
+@media(max-width:520px){.auth-story{min-height:0;padding:24px}.auth-logo{gap:12px}.auth-logo-letters span{width:31px;height:31px;font-size:24px}.auth-logo strong{font-size:11px}.auth-logo small{font-size:7px;letter-spacing:2.7px}.auth-story-copy{padding:26px 0 0}.auth-kicker{margin-bottom:12px;font-size:8px;letter-spacing:1.5px}.auth-story .auth-story-titular{font-size:clamp(47px,11vw,60px)}.auth-story-copy p:not(.auth-story-titular),.auth-story-footer{display:none}.auth-entry{padding:38px 24px 30px}.auth-entry h2{font-size:52px}.auth-entry-inner>p{font-size:14px}}
 
 /* Cabecera compacta para las vistas interiores. Inicio conserva su portada original. */
 @media(min-width:901px){

@@ -62,7 +62,7 @@ public class IncorporacionSiagie {
   public List<Incorporada> resultados(String actor,UUID id) {
     comprobarLote(actor,id,false);
     return db.query("""
-        SELECT i.posicion,oe.estado,ot.estado,h.fecha_nacimiento_pendiente,t.datos_pendientes,
+        SELECT i.posicion,oe.estado,ot.estado,
           i.estudiante_id,m.id,m.estado,s.nivel,s.grado,s.nombre,
           t.id,t.persona_id,t.nombres||' '||t.apellidos,a.tutor_id IS NOT NULL
         FROM doc_siagie_incorporaciones i
@@ -77,15 +77,11 @@ public class IncorporacionSiagie {
         LEFT JOIN erp_solicitudes_externas ot ON ot.id=ct.id
         WHERE i.lote_id=? ORDER BY i.posicion
         """,(r,n)->{
-          List<String> faltantes=new ArrayList<>();
-          if (r.getBoolean(4)) faltantes.add("Fecha de nacimiento pendiente");
-          UUID tutorId=r.getObject(12,UUID.class);
-          if (tutorId==null) faltantes.add("Tutor pendiente de identificación");
-          if (r.getBoolean(5)) faltantes.add("Datos del tutor pendientes de regularización");
-          var tutor=tutorId==null?null:new TutorVinculado(tutorId,r.getObject(13,UUID.class),r.getString(14),r.getBoolean(15));
-          var vinculos=new Vinculos(r.getObject(6,UUID.class),r.getObject(7,UUID.class),r.getString(8),
-              r.getString(9),r.getInt(10),r.getString(11),tutor);
-          return new Incorporada(r.getInt(1),"INCORPORADO",String.join(" · ",faltantes),r.getString(2),r.getString(3),vinculos);
+          UUID tutorId=r.getObject(10,UUID.class);
+          var tutor=tutorId==null?null:new TutorVinculado(tutorId,r.getObject(11,UUID.class),r.getString(12),r.getBoolean(13));
+          var vinculos=new Vinculos(r.getObject(4,UUID.class),r.getObject(5,UUID.class),r.getString(6),
+              r.getString(7),r.getInt(8),r.getString(9),tutor);
+          return new Incorporada(r.getInt(1),"INCORPORADO",null,r.getString(2),r.getString(3),vinculos);
         },id);
   }
 

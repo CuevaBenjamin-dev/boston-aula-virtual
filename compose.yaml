@@ -40,8 +40,12 @@ services:
       BOSTON_ERP_SECRET: ${ERP_CLIENT_SECRET:-cambiar-local-erp}
       BOSTON_ERP_WEB_SECRET: ${ERP_WEB_CLIENT_SECRET:-cambiar-local-erp-web}
       BOSTON_CUENTAS_INICIALES_FILE: /run/secrets/boston-cuentas-iniciales
+      BOSTON_CUSTODIA_SIAGIE: /run/custodia-siagie
     volumes:
       - ./cuentas-iniciales.local.txt:/run/secrets/boston-cuentas-iniciales:ro
+      - type: bind
+        source: ${BOSTON_CUSTODIA_SIAGIE_HOST:-./.custodia-siagie.local}
+        target: /run/custodia-siagie
     ports:
       - "127.0.0.1:9000:9000"
     depends_on:

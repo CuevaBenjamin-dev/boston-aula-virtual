@@ -15,8 +15,8 @@ spring:
     timeout: 2147483647s
   servlet:
     multipart:
-      max-file-size: 2MB
-      max-request-size: 3MB
+      max-file-size: 5MB
+      max-request-size: 100MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/aula_boston}
     username: ${SPRING_DATASOURCE_USERNAME:boston}

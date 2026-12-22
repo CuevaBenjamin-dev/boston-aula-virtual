@@ -26,6 +26,8 @@ public class AsistenciaErpController {
     LocalDate fin,
     List<Integer> diasSemana
 ) {}
+  public record EdicionCalendario(Integer anio,LocalDate inicio,LocalDate fin,
+      List<Integer> diasSemana,int version,int registrosAInvalidar,String motivo) {}
   private final AsistenciaService ast;
   public AsistenciaErpController(AsistenciaService ast) { this.ast=ast; }
   private AsistenciaService.Actor actor(Authentication a) {
@@ -68,8 +70,28 @@ public AsistenciaService.Calendario calendario(
   @GetMapping("/excepciones/{anio}") public List<Map<String,Object>> excepciones(@PathVariable int anio,Authentication a) {
     actor(a);return ast.excepciones(anio);
   }
+  @PostMapping("/calendario/impacto") public AsistenciaService.ImpactoCalendario impacto(
+      @RequestBody NuevoCalendario c,Authentication a) {
+    actor(a);
+    return ast.previsualizarCalendario(new AsistenciaService.Calendario(c.anio(),c.inicio(),c.fin(),
+      c.diasSemana(),null,null,0));
+  }
+  @PutMapping("/calendario") public AsistenciaService.Calendario editarCalendario(
+      @RequestBody EdicionCalendario c,Authentication a) {
+    return ast.actualizarCalendario(actor(a),new AsistenciaService.Calendario(c.anio(),c.inicio(),c.fin(),
+      c.diasSemana(),null,null,0),c.version(),c.registrosAInvalidar(),c.motivo());
+  }
   @PutMapping("/excepciones") public void excepcion(@RequestBody AsistenciaService.Excepcion e,Authentication a) {
     ast.excepcion(actor(a),e);
+  }
+  public record VistaExcepciones(LocalDate fecha,List<UUID> seccionIds,boolean lectivo) {}
+  @PostMapping("/excepciones/impacto") public AsistenciaService.ImpactoExcepciones impactoExcepciones(
+      @RequestBody VistaExcepciones e,Authentication a) {
+    return ast.impactoExcepciones(actor(a),e.fecha(),e.seccionIds(),e.lectivo());
+  }
+  @PutMapping("/excepciones/lote") public AsistenciaService.ImpactoExcepciones aplicarExcepciones(
+      @RequestBody AsistenciaService.LoteExcepciones e,Authentication a) {
+    return ast.aplicarExcepciones(actor(a),e);
   }
   @PutMapping("/recordatorio/{anio}") public void hora(@PathVariable int anio,@RequestBody Hora h,Authentication a) {
     ast.configurarHora(actor(a),anio,h.valor());
@@ -78,7 +100,7 @@ public AsistenciaService.Calendario calendario(
     actor(a);return ast.control(fecha,anio);
   }
   @GetMapping("/jornadas/{seccion}") public AsistenciaService.Jornada jornada(@PathVariable UUID seccion,@RequestParam LocalDate fecha,Authentication a) {
-    actor(a);return ast.jornada(seccion,fecha,true);
+    return ast.jornada(seccion,fecha,true,actor(a).sub());
   }
   @PutMapping("/jornadas/{seccion}/avance") public AsistenciaService.Jornada avance(@PathVariable UUID seccion,
       @RequestParam LocalDate fecha,@RequestBody AsistenciaService.Lote lote,Authentication a) {
@@ -105,6 +127,14 @@ public AsistenciaService.Calendario calendario(
       @RequestParam(required=false) Integer anio,@RequestParam(defaultValue="false") boolean pendientes,Authentication a) {
     actor(a);return ast.justificaciones(anio,pendientes);
   }
+  @GetMapping("/justificaciones/pagina") public AsistenciaService.Pagina<AsistenciaService.Justificacion> paginaJustificaciones(
+      @RequestParam(required=false) Integer anio,@RequestParam(required=false) String estado,
+      @RequestParam(required=false) String tipo,@RequestParam(required=false) String buscar,
+      @RequestParam(required=false) UUID seccionId,@RequestParam(defaultValue="false") boolean antiguos,
+      @RequestParam(defaultValue="1") int pagina,@RequestParam(defaultValue="25") int tamano,
+      @RequestParam(defaultValue="false") boolean recientes,Authentication a) {
+    actor(a);return ast.paginaJustificaciones(anio,estado,tipo,buscar,seccionId,antiguos,pagina,tamano,recientes);
+  }
   @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
   @PostMapping("/justificaciones/{id}/resolver") public void resolver(@PathVariable UUID id,@RequestBody Decision d,Authentication a) {
     ast.resolver(actor(a),id,d.aprobar(),d.comentario(),d.version());
@@ -118,6 +148,13 @@ public AsistenciaService.Calendario calendario(
   }
   @GetMapping("/salidas") public List<AsistenciaService.Salida> salidas(@RequestParam(required=false) UUID personaId,Authentication a) {
     actor(a);return ast.salidas(personaId);
+  }
+  @GetMapping("/salidas/pagina") public AsistenciaService.Pagina<AsistenciaService.Salida> paginaSalidas(
+      @RequestParam(required=false) String buscar,@RequestParam(required=false) UUID seccionId,
+      @RequestParam(required=false) LocalDate desde,@RequestParam(required=false) LocalDate hasta,
+      @RequestParam(required=false) String tipo,@RequestParam(defaultValue="1") int pagina,
+      @RequestParam(defaultValue="25") int tamano,Authentication a) {
+    actor(a);return ast.paginaSalidas(buscar,seccionId,desde,hasta,tipo,pagina,tamano);
   }
   @PostMapping("/salidas") public AsistenciaService.Salida salida(@RequestBody NuevaSalida p,Authentication a) {
     return ast.salida(actor(a),p.personaId(),p.estado(),p.motivo(),p.clave());

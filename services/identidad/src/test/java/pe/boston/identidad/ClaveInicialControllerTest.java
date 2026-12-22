@@ -20,7 +20,7 @@ class ClaveInicialControllerTest {
   @Test void permiteCincoCaracteresEnFormularioYServidor() throws Exception {
     JdbcTemplate db=mock(JdbcTemplate.class);
     PasswordEncoder encoder=mock(PasswordEncoder.class);
-    var controller=new ClaveInicialController(db,encoder);
+    var controller=new ClaveInicialController(db,encoder,mock(CustodiaSiagie.class));
     CsrfToken csrf=mock(CsrfToken.class);
     when(csrf.getParameterName()).thenReturn("_csrf");
     when(csrf.getToken()).thenReturn("token-prueba");

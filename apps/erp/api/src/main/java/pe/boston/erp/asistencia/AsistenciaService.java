@@ -1,6 +1,8 @@
 package pe.boston.erp.asistencia;
 
 import java.sql.Date;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -34,13 +36,23 @@ public class AsistenciaService {
   public record Lote(int version,String clave,List<Marca> marcas) {}
   public record Calendario(int anio,LocalDate inicio,LocalDate fin,List<Integer> diasSemana,
     LocalDate habilitadoDesde,String recordatorioHora,int version) {}
-  public record Excepcion(LocalDate fecha,UUID seccionId,boolean lectivo,String motivo) {}
+  public record ImpactoCalendario(int anio,int version,int registrosAInvalidar) {}
+  public record Excepcion(LocalDate fecha,UUID seccionId,boolean lectivo,String motivo,Boolean recuperar) {
+    public Excepcion(LocalDate fecha,UUID seccionId,boolean lectivo,String motivo) {
+      this(fecha,seccionId,lectivo,motivo,true);
+    }
+  }
+  public record LoteExcepciones(LocalDate fecha,List<UUID> seccionIds,boolean lectivo,String motivo,
+      boolean recuperar,int version,int registrosAInvalidar,int registrosRecuperables,
+      int justificacionesRecuperables) {}
+  public record ImpactoExcepciones(int version,int registrosAInvalidar,int registrosRecuperables,
+      int justificacionesRecuperables) {}
   public record Alumno(UUID personaId,UUID matriculaId,String nombre,String marca,String borrador,
     String visible,boolean justificada,String origen,boolean valido) {}
   public record Jornada(UUID seccionId,LocalDate fecha,boolean lectivo,int version,boolean confirmada,
     boolean cerrada,boolean alertaSinMarcas,List<Alumno> alumnos) {}
   public record Resumen(UUID seccionId,String seccion,LocalDate fecha,boolean lectivo,int total,int marcados,
-    boolean confirmada,boolean cerrada,boolean alertaSinMarcas) {}
+    boolean confirmada,boolean cerrada,boolean alertaSinMarcas,String progreso,boolean avancePendiente) {}
   public record Historial(UUID personaId,LocalDate fecha,UUID seccionId,String seccion,String marca,
     String visible,String origen,boolean valido,UUID registroId,boolean puedeJustificar) {}
   public record Estadisticas(int presente,int tardanza,int tardanzaJustificada,int falta,
@@ -56,14 +68,12 @@ public class AsistenciaService {
   private final Clock clock;
   private final AdjuntosAsistencia almacenamiento;
   private final int maxBytes;
-  private final int maxAdjuntos;
   public AsistenciaService(JdbcTemplate db,MatriculasParaAsistencia matriculas,OfertaConsulta oferta,
       AsignacionesParaAsistencia asignaciones,Clock clock,AdjuntosAsistencia almacenamiento,
-      @Value("${BOSTON_AST_ADJUNTO_MAX_BYTES:2000000}") int maxBytes,
-      @Value("${BOSTON_AST_MAX_ADJUNTOS:5}") int maxAdjuntos) {
+      @Value("${BOSTON_AST_ADJUNTO_MAX_BYTES:5000000}") int maxBytes) {
     this.db=db;this.matriculas=matriculas;this.oferta=oferta;this.asignaciones=asignaciones;this.clock=clock;
     this.almacenamiento=almacenamiento;
-    this.maxBytes=Math.max(1,Math.min(2_000_000,maxBytes));this.maxAdjuntos=Math.max(1,maxAdjuntos);
+    this.maxBytes=Math.max(1,Math.min(5_000_000,maxBytes));
   }
   public static class Conflicto extends RuntimeException { public Conflicto(String mensaje) { super(mensaje); } }
   public LocalDate hoy() { return LocalDate.now(clock.withZone(LIMA)); }
@@ -100,8 +110,90 @@ public class AsistenciaService {
       c.anio(),c.inicio(),c.fin(),c.diasSemana().toArray(Integer[]::new),habilitado);
     return calendario(c.anio());
   }
+  private void validarBase(Calendario c) {
+    if(c==null||c.inicio()==null||c.fin()==null||c.inicio().getYear()!=c.anio()
+      ||c.fin().getYear()!=c.anio()||c.fin().isBefore(c.inicio())||c.diasSemana()==null
+      ||c.diasSemana().isEmpty()||c.diasSemana().stream().anyMatch(d->d==null||d<1||d>7))
+      throw new IllegalArgumentException("Calendario anual inválido");
+  }
+  private boolean lectivoConBase(UUID seccion,LocalDate fecha,Calendario base) {
+    if(fecha.isBefore(base.inicio())||fecha.isAfter(base.fin())||fecha.isBefore(base.habilitadoDesde())) return false;
+    var ultima=db.query("SELECT lectivo FROM ast_excepciones WHERE fecha=? AND (seccion_id=? OR seccion_id IS NULL) ORDER BY orden DESC LIMIT 1",
+      (r,n)->r.getBoolean(1),fecha,seccion);
+    return ultima.isEmpty()?base.diasSemana().contains(fecha.getDayOfWeek().getValue()):ultima.getFirst();
+  }
+  private List<Object[]> afectadosCalendario(Calendario propuesto) {
+    return db.query("""
+      SELECT r.id,r.persona_id,r.seccion_id,r.fecha,r.marca
+      FROM ast_registros r JOIN ofe_secciones s ON s.id=r.seccion_id
+      WHERE s.anio=? AND r.valido ORDER BY r.fecha,r.seccion_id,r.persona_id
+      """,(r,n)->new Object[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class),
+        r.getObject(3,UUID.class),r.getDate(4).toLocalDate(),r.getString(5)},propuesto.anio())
+      .stream().filter(r->!lectivoConBase((UUID)r[2],(LocalDate)r[3],propuesto)).toList();
+  }
+  public ImpactoCalendario previsualizarCalendario(Calendario propuesta) {
+    validarBase(propuesta);
+    Calendario actual=calendario(propuesta.anio());
+    if(actual==null) throw new IllegalArgumentException("Configura primero el calendario anual");
+    var evaluado=new Calendario(propuesta.anio(),propuesta.inicio(),propuesta.fin(),propuesta.diasSemana(),
+      actual.habilitadoDesde(),actual.recordatorioHora(),actual.version());
+    return new ImpactoCalendario(actual.anio(),actual.version(),afectadosCalendario(evaluado).size());
+  }
+  @Transactional public Calendario actualizarCalendario(Actor actor,Calendario propuesta,int version,
+      int registrosAInvalidar,String motivo) {
+    rol(actor,"COORDINACION");validarBase(propuesta);
+    if(registrosAInvalidar<0) throw new IllegalArgumentException("Impacto inválido");
+    if(propuesta.anio()!=hoy().getYear()) throw new Conflicto("Solo se modifica la base del año escolar vigente");
+    db.queryForObject("SELECT version FROM ast_calendarios WHERE anio=? FOR UPDATE",Integer.class,propuesta.anio());
+    Calendario actual=calendario(propuesta.anio());
+    if(actual==null) throw new IllegalArgumentException("Calendario anual inexistente");
+    if(actual.version()!=version) throw new Conflicto("El calendario cambió. Consulta nuevamente el impacto.");
+    var nuevo=new Calendario(propuesta.anio(),propuesta.inicio(),propuesta.fin(),propuesta.diasSemana(),
+      actual.habilitadoDesde(),actual.recordatorioHora(),version+1);
+    var afectados=afectadosCalendario(nuevo);
+    if(afectados.size()!=registrosAInvalidar)
+      throw new Conflicto("El impacto cambió. Consulta nuevamente antes de aplicar.");
+    if(!afectados.isEmpty()) motivo=requerido(motivo,"Motivo de invalidación");
+    Set<Map.Entry<UUID,LocalDate>> jornadasInvalidas=new HashSet<>();
+    for(Object[] r:afectados) jornadasInvalidas.add(Map.entry((UUID)r[2],(LocalDate)r[3]));
+    var jornadasConAvances=db.query("""
+      SELECT DISTINCT b.seccion_id,b.fecha FROM ast_borradores b
+      JOIN ofe_secciones s ON s.id=b.seccion_id WHERE s.anio=?
+      """,(r,n)->Map.entry(r.getObject(1,UUID.class),r.getDate(2).toLocalDate()),nuevo.anio());
+    for(var jornada:jornadasConAvances)
+      if(!lectivoConBase(jornada.getKey(),jornada.getValue(),nuevo)) jornadasInvalidas.add(jornada);
+    Long orden=db.queryForObject("SELECT nextval('ast_decision_orden_seq')",Long.class);
+    db.update("UPDATE ast_calendarios SET inicio=?,fin=?,dias_semana=?,version=version+1 WHERE anio=?",
+      nuevo.inicio(),nuevo.fin(),nuevo.diasSemana().toArray(Integer[]::new),nuevo.anio());
+    for(Object[] r:afectados) {
+      db.update("INSERT INTO ast_invalidaciones_calendario(registro_id,decision_orden,fecha,seccion_id,actor_sub,motivo) VALUES(?,?,?,?,?,?)",
+        r[0],orden,r[3],r[2],actor.sub(),motivo);
+      db.update("UPDATE ast_registros SET valido=false,version=version+1 WHERE id=?",r[0]);
+      auditar((UUID)r[0],(UUID)r[2],(LocalDate)r[3],(UUID)r[1],"INVALIDADA",(String)r[4],null,motivo,actor.sub());
+    }
+    for(var jornada:jornadasInvalidas) {
+      db.update("DELETE FROM ast_borradores WHERE seccion_id=? AND fecha=?",jornada.getKey(),jornada.getValue());
+      db.update("UPDATE ast_jornadas SET version=version+1,confirmada=false WHERE seccion_id=? AND fecha=?",
+        jornada.getKey(),jornada.getValue());
+      db.update("DELETE FROM ast_avisos_pendientes WHERE seccion_id=? AND fecha=? AND enviado_en IS NULL",
+        jornada.getKey(),jornada.getValue());
+    }
+    db.update("""
+      INSERT INTO ast_calendario_cambios(id,anio,version_anterior,version_nueva,anterior,nuevo,
+        registros_invalidados,decision_orden,motivo,actor_sub)
+      VALUES(?,?,?,?,jsonb_build_object('inicio',?::text,'fin',?::text,'dias',?::text),
+        jsonb_build_object('inicio',?::text,'fin',?::text,'dias',?::text),?,?,?,?)
+      """,UUID.randomUUID(),actual.anio(),version,version+1,actual.inicio().toString(),actual.fin().toString(),
+      actual.diasSemana().toString(),nuevo.inicio().toString(),nuevo.fin().toString(),nuevo.diasSemana().toString(),
+      afectados.size(),orden,motivo,actor.sub());
+    return calendario(propuesta.anio());
+  }
   public List<Map<String,Object>> excepciones(int anio) {
-    return db.queryForList("SELECT id,fecha,seccion_id,lectivo,motivo,actor_sub,creado_en FROM ast_excepciones WHERE extract(year from fecha)=? ORDER BY fecha,seccion_id",anio);
+    return db.queryForList("""
+      SELECT id,fecha::text AS fecha,seccion_id,lectivo,motivo,actor_sub,decidido_en,orden
+      FROM ast_excepcion_decisiones WHERE fecha>=make_date(?,1,1) AND fecha<make_date(?+1,1,1)
+      ORDER BY fecha,orden DESC
+      """,anio,anio);
   }
   public boolean lectivo(UUID seccionId,LocalDate fecha) {
     OfertaConsulta.Seccion s=oferta.seccion(seccionId);
@@ -110,14 +202,80 @@ public class AsistenciaService {
     if(c==null||fecha.isBefore(c.inicio())||fecha.isAfter(c.fin())||fecha.isBefore(c.habilitadoDesde())) return false;
     var excepcion=db.query("""
       SELECT lectivo FROM ast_excepciones WHERE fecha=? AND (seccion_id=? OR seccion_id IS NULL)
-      ORDER BY seccion_id NULLS LAST LIMIT 1
+      ORDER BY orden DESC LIMIT 1
       """,(r,n)->r.getBoolean(1),fecha,seccionId);
     return excepcion.isEmpty()?c.diasSemana().contains(fecha.getDayOfWeek().getValue()):excepcion.getFirst();
   }
+  private List<UUID> alcanceExcepciones(LocalDate fecha,List<UUID> ids) {
+    if(fecha==null) throw new IllegalArgumentException("Fecha obligatoria");
+    Calendario base=calendario(fecha.getYear());
+    if(base==null) throw new IllegalArgumentException("Configura primero el calendario anual");
+    if(fecha.isBefore(base.inicio())||fecha.isAfter(base.fin())||fecha.isBefore(base.habilitadoDesde()))
+      throw new IllegalArgumentException("La fecha está fuera del calendario habilitado");
+    if(ids==null||ids.isEmpty()) return List.of();
+    var unicas=ids.stream().distinct().toList();
+    for(UUID id:unicas) if(id==null||oferta.seccion(id)==null||oferta.seccion(id).anio()!=fecha.getYear())
+      throw new IllegalArgumentException("Sección ajena al año");
+    return unicas;
+  }
+  public ImpactoExcepciones impactoExcepciones(Actor actor,LocalDate fecha,List<UUID> ids,boolean lectivo) {
+    rol(actor,"COORDINACION");
+    List<UUID> alcance=alcanceExcepciones(fecha,ids);
+    List<UUID> secciones=alcance.isEmpty()?oferta.secciones(fecha.getYear()).stream().map(OfertaConsulta.Seccion::id).toList():alcance;
+    int invalidar=0,recuperar=0,justificaciones=0;
+    for(UUID seccion:secciones) {
+      if(!lectivo) {
+        invalidar+=db.queryForObject("SELECT count(*) FROM ast_registros WHERE fecha=? AND seccion_id=? AND valido",
+          Integer.class,fecha,seccion);
+      } else {
+        var conteo=db.queryForMap("""
+          SELECT count(*) AS registros,count(j.id) AS justificaciones
+          FROM ast_invalidaciones_calendario i JOIN ast_registros r ON r.id=i.registro_id
+          LEFT JOIN ast_justificaciones j ON j.registro_id=r.id AND j.estado='APROBADA'
+          WHERE i.fecha=? AND i.seccion_id=? AND i.recuperado_en IS NULL AND NOT r.valido
+            AND i.decision_orden=(SELECT max(otra.decision_orden) FROM ast_invalidaciones_calendario otra
+              WHERE otra.registro_id=i.registro_id)
+            AND NOT EXISTS(SELECT 1 FROM ast_registros vigente
+              WHERE vigente.persona_id=r.persona_id AND vigente.fecha=r.fecha AND vigente.valido)
+          """,fecha,seccion);
+        recuperar+=((Number)conteo.get("registros")).intValue();
+        justificaciones+=((Number)conteo.get("justificaciones")).intValue();
+      }
+    }
+    return new ImpactoExcepciones(calendario(fecha.getYear()).version(),invalidar,recuperar,justificaciones);
+  }
+  @Transactional public ImpactoExcepciones aplicarExcepciones(Actor actor,LoteExcepciones lote) {
+    rol(actor,"COORDINACION");
+    List<UUID> alcance=alcanceExcepciones(lote.fecha(),lote.seccionIds());
+    Integer version=db.queryForObject("SELECT version FROM ast_calendarios WHERE anio=? FOR UPDATE",
+      Integer.class,lote.fecha().getYear());
+    if(version!=lote.version()) throw new Conflicto("El calendario cambió. Consulta nuevamente el impacto.");
+    ImpactoExcepciones impacto=impactoExcepciones(actor,lote.fecha(),alcance,lote.lectivo());
+    if(impacto.registrosAInvalidar()!=lote.registrosAInvalidar()
+        ||impacto.registrosRecuperables()!=lote.registrosRecuperables()
+        ||impacto.justificacionesRecuperables()!=lote.justificacionesRecuperables())
+      throw new Conflicto("El impacto cambió. Consulta nuevamente antes de aplicar.");
+    if(!lote.lectivo()||impacto.registrosRecuperables()>0)
+      requerido(lote.motivo(),"Motivo de cambio de calendario");
+    if(alcance.isEmpty()) aplicarExcepcion(actor,new Excepcion(lote.fecha(),null,lote.lectivo(),lote.motivo(),lote.recuperar()));
+    else for(UUID seccion:alcance)
+      aplicarExcepcion(actor,new Excepcion(lote.fecha(),seccion,lote.lectivo(),lote.motivo(),lote.recuperar()));
+    db.update("UPDATE ast_calendarios SET version=version+1 WHERE anio=?",lote.fecha().getYear());
+    return impacto;
+  }
   @Transactional public void excepcion(Actor actor,Excepcion e) {
+    if(e==null||e.fecha()==null) throw new IllegalArgumentException("Fecha obligatoria");
+    db.queryForObject("SELECT version FROM ast_calendarios WHERE anio=? FOR UPDATE",
+      Integer.class,e.fecha().getYear());
+    aplicarExcepcion(actor,e);
+    db.update("UPDATE ast_calendarios SET version=version+1 WHERE anio=?",e.fecha().getYear());
+  }
+  private void aplicarExcepcion(Actor actor,Excepcion e) {
     rol(actor,"COORDINACION");
     if(e==null||e.fecha()==null) throw new IllegalArgumentException("Fecha obligatoria");
-    String motivo=requerido(e.motivo(),"Motivo");
+    String motivo=e.lectivo()?(e.motivo()==null?"":e.motivo().trim()):requerido(e.motivo(),"Motivo");
+    if(e.lectivo()&&impactoExcepciones(actor,e.fecha(),e.seccionId()==null?List.of():List.of(e.seccionId()),true)
+        .registrosRecuperables()>0) motivo=requerido(motivo,"Motivo de reapertura");
     if(calendario(e.fecha().getYear())==null) throw new IllegalArgumentException("Configura primero el calendario anual");
     if(e.seccionId()!=null && (oferta.seccion(e.seccionId())==null||oferta.seccion(e.seccionId()).anio()!=e.fecha().getYear()))
       throw new IllegalArgumentException("Sección ajena al año");
@@ -131,14 +289,23 @@ public class AsistenciaService {
     db.update("""
       INSERT INTO ast_excepciones(id,fecha,seccion_id,lectivo,motivo,actor_sub)
       VALUES(?,?,?,?,?,?) ON CONFLICT (fecha,seccion_id) DO UPDATE
-      SET lectivo=excluded.lectivo,motivo=excluded.motivo,actor_sub=excluded.actor_sub,creado_en=now()
+      SET lectivo=excluded.lectivo,motivo=excluded.motivo,actor_sub=excluded.actor_sub,
+        creado_en=clock_timestamp(),orden=nextval('ast_decision_orden_seq')
       """,UUID.randomUUID(),e.fecha(),e.seccionId(),e.lectivo(),motivo,actor.sub());
+    Long orden=db.queryForObject("SELECT orden FROM ast_excepciones WHERE fecha=? AND seccion_id IS NOT DISTINCT FROM ?",
+      Long.class,e.fecha(),e.seccionId());
+    db.update("""
+      INSERT INTO ast_excepcion_decisiones(id,fecha,seccion_id,lectivo,motivo,actor_sub,decidido_en,orden)
+      VALUES(?,?,?,?,?,?,clock_timestamp(),?)
+      """,UUID.randomUUID(),e.fecha(),e.seccionId(),e.lectivo(),motivo,actor.sub(),orden);
     if(!e.lectivo()) {
       for(UUID seccion:secciones) {
         if(lectivo(seccion,e.fecha())) continue;
         var afectados=db.query("SELECT id,persona_id,marca FROM ast_registros WHERE fecha=? AND seccion_id=? AND valido",
           (r,n)->new Object[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3)},e.fecha(),seccion);
         for(Object[] r:afectados) {
+          db.update("INSERT INTO ast_invalidaciones_calendario(registro_id,decision_orden,fecha,seccion_id,actor_sub,motivo) VALUES(?,?,?,?,?,?)",
+            r[0],orden,e.fecha(),seccion,actor.sub(),motivo);
           db.update("UPDATE ast_registros SET valido=false,version=version+1 WHERE id=?",r[0]);
           auditar((UUID)r[0],seccion,e.fecha(),(UUID)r[1],"INVALIDADA",(String)r[2],null,motivo,actor.sub());
         }
@@ -147,6 +314,22 @@ public class AsistenciaService {
         db.update("DELETE FROM ast_avisos_pendientes WHERE fecha=? AND seccion_id=? AND enviado_en IS NULL",e.fecha(),seccion);
       }
     } else for(UUID seccion:secciones) if(lectivo(seccion,e.fecha())) {
+      if(!Boolean.FALSE.equals(e.recuperar())) {
+        var recuperables=db.query("""
+          SELECT i.registro_id,r.persona_id,r.marca FROM ast_invalidaciones_calendario i
+          JOIN ast_registros r ON r.id=i.registro_id
+          WHERE i.fecha=? AND i.seccion_id=? AND i.recuperado_en IS NULL AND NOT r.valido
+            AND NOT EXISTS(SELECT 1 FROM ast_registros vigente
+              WHERE vigente.persona_id=r.persona_id AND vigente.fecha=r.fecha AND vigente.valido)
+            AND i.decision_orden=(SELECT max(j.decision_orden) FROM ast_invalidaciones_calendario j
+              WHERE j.registro_id=i.registro_id)
+          """,(r,n)->new Object[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3)},e.fecha(),seccion);
+        for(Object[] r:recuperables) {
+          db.update("UPDATE ast_registros SET valido=true,version=version+1 WHERE id=?",r[0]);
+          db.update("UPDATE ast_invalidaciones_calendario SET recuperado_en=now() WHERE registro_id=? AND recuperado_en IS NULL",r[0]);
+          auditar((UUID)r[0],seccion,e.fecha(),(UUID)r[1],"RESTAURADA",null,(String)r[2],motivo,actor.sub());
+        }
+      }
       db.update("UPDATE ast_jornadas SET version=version+1,confirmada=false,cerrada_en=CASE WHEN fecha<? THEN COALESCE(cerrada_en,now()) ELSE NULL END WHERE fecha=? AND seccion_id=?",
         hoy(),e.fecha(),seccion);
     }
@@ -155,7 +338,15 @@ public class AsistenciaService {
   private void asegurarJornada(UUID seccion,LocalDate fecha) {
     db.update("INSERT INTO ast_jornadas(seccion_id,fecha) VALUES(?,?) ON CONFLICT DO NOTHING",seccion,fecha);
   }
+  private void bloquearCalendario(LocalDate fecha) {
+    var version=db.query("SELECT version FROM ast_calendarios WHERE anio=? FOR SHARE",
+      (r,n)->r.getInt(1),fecha.getYear());
+    if(version.isEmpty()) throw new Conflicto("El calendario anual no está habilitado");
+  }
   public Jornada jornada(UUID seccion,LocalDate fecha,boolean incluirBorrador) {
+    return jornada(seccion,fecha,incluirBorrador,null);
+  }
+  public Jornada jornada(UUID seccion,LocalDate fecha,boolean incluirBorrador,String actorSub) {
     OfertaConsulta.Seccion s=oferta.seccion(seccion);
     if(s==null) throw new IllegalArgumentException("Sección inexistente");
     boolean lectivo=lectivo(seccion,fecha);
@@ -168,8 +359,8 @@ public class AsistenciaService {
     Map<UUID,Object[]> porPersona=new HashMap<>();
     for(Object[] r:registros) porPersona.put((UUID)r[0],r);
     Map<UUID,String> borradores=new HashMap<>();
-    if(incluirBorrador) db.query("SELECT persona_id,marca FROM ast_borradores WHERE seccion_id=? AND fecha=?",
-      r->{borradores.put(r.getObject(1,UUID.class),r.getString(2));},seccion,fecha);
+    if(incluirBorrador && actorSub!=null) db.query("SELECT persona_id,marca FROM ast_borradores WHERE seccion_id=? AND fecha=? AND actor_sub=?",
+      r->{borradores.put(r.getObject(1,UUID.class),r.getString(2));},seccion,fecha,actorSub);
     var alumnos=new ArrayList<Alumno>();
     if(lectivo) for(var p:matriculas.padron(seccion,fecha)) {
       Object[] r=porPersona.get(p.personaId());
@@ -191,10 +382,17 @@ public class AsistenciaService {
     for(var s:oferta.secciones(anio)) {
       Jornada j=jornada(s.id(),fecha,false);
       if(!j.lectivo()) continue;
+      int marcados=(int)j.alumnos().stream().filter(a->a.marca()!=null).count();
+      boolean avance=hayAvances(s.id(),fecha);
       salida.add(new Resumen(s.id(),s.nivel()+" "+s.grado()+"° "+s.nombre(),fecha,true,j.alumnos().size(),
-        (int)j.alumnos().stream().filter(a->a.marca()!=null).count(),j.confirmada(),j.cerrada(),j.alertaSinMarcas()));
+        marcados,j.confirmada(),j.cerrada(),j.alertaSinMarcas(),
+        marcados==0?"PENDIENTE":marcados==j.alumnos().size()?"COMPLETA":"INCOMPLETA",avance));
     }
     return salida;
+  }
+  private boolean hayAvances(UUID seccion,LocalDate fecha) {
+    return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM ast_borradores WHERE seccion_id=? AND fecha=?)",
+      Boolean.class,seccion,fecha));
   }
   private void editable(Actor actor,UUID seccion,LocalDate fecha) {
     if("DOCENTE".equals(actor.rol())) {
@@ -216,71 +414,95 @@ public class AsistenciaService {
   }
   @Transactional public Jornada avance(Actor actor,UUID seccion,LocalDate fecha,Lote lote) {
     editable(actor,seccion,fecha);validarLote(lote);
+    String huella=huella("AVANCE|"+seccion+"|"+fecha+"|"+lote.version()+"|"+lote.marcas().stream()
+      .map(m->m.personaId()+":"+m.valor()).sorted().toList());
+    bloquearCalendario(fecha);
     asegurarJornada(seccion,fecha);
     Integer version=db.queryForObject("SELECT version FROM ast_jornadas WHERE seccion_id=? AND fecha=? FOR UPDATE",
       Integer.class,seccion,fecha);
     if(!lectivo(seccion,fecha)) throw new Conflicto("La fecha dejó de ser lectiva");
-    if(operacionExistente(lote.clave(),actor.sub())) return jornada(seccion,fecha,true);
-    if(version!=lote.version()) throw new Conflicto("La lista cambió en otra sesión. Recarga antes de guardar.");
+    if(operacionExistente(lote.clave(),actor.sub(),"AVANCE",huella)) return jornada(seccion,fecha,true,actor.sub());
+    if(lote.version()>version) throw new Conflicto("La versión de la jornada es inválida");
     Set<UUID> padron=new HashSet<>();
     for(var p:matriculas.padron(seccion,fecha)) padron.add(p.personaId());
     for(var marca:lote.marcas()) {
       if(!padron.contains(marca.personaId())) throw new SecurityException("Estudiante fuera del padrón efectivo");
+      var propio=db.query("SELECT marca,etapa_version FROM ast_borradores WHERE seccion_id=? AND fecha=? AND persona_id=? AND actor_sub=?",
+        (r,n)->new Object[]{r.getString(1),r.getInt(2)},seccion,fecha,marca.personaId(),actor.sub());
+      if(!propio.isEmpty() && (Integer)propio.getFirst()[1]>lote.version()
+          && !marca.valor().equals(propio.getFirst()[0]))
+        throw new Conflicto("Este avance cambió en otra pestaña. Recarga antes de reemplazarlo.");
       var protegida=db.query("SELECT id,marca FROM ast_registros WHERE persona_id=? AND fecha=? AND valido",
         (r,n)->new Object[]{r.getObject(1,UUID.class),r.getString(2)},marca.personaId(),fecha);
       if(!protegida.isEmpty()&&aprobada((UUID)protegida.getFirst()[0])
           &&!marca.valor().equals(protegida.getFirst()[1]))
         throw new Conflicto("La incidencia justificada está protegida");
       db.update("""
-        INSERT INTO ast_borradores(seccion_id,fecha,persona_id,marca,actor_sub)
-        VALUES(?,?,?,?,?) ON CONFLICT (seccion_id,fecha,persona_id) DO UPDATE
-        SET marca=excluded.marca,actor_sub=excluded.actor_sub,recibido_en=now()
-        """,seccion,fecha,marca.personaId(),marca.valor(),actor.sub());
+        INSERT INTO ast_borradores(seccion_id,fecha,persona_id,marca,actor_sub,base_registro_version,etapa_version)
+        VALUES(?,?,?,?,?,(SELECT version FROM ast_registros WHERE persona_id=? AND fecha=? AND valido),?)
+        ON CONFLICT (seccion_id,fecha,persona_id,actor_sub) DO UPDATE
+        SET marca=excluded.marca,etapa_version=excluded.etapa_version,recibido_en=now()
+        """,seccion,fecha,marca.personaId(),marca.valor(),actor.sub(),marca.personaId(),fecha,version+1);
       auditar(null,seccion,fecha,marca.personaId(),"AVANCE_RECIBIDO",null,marca.valor(),null,actor.sub());
     }
-    db.update("UPDATE ast_jornadas SET version=version+1,confirmada=false WHERE seccion_id=? AND fecha=?",seccion,fecha);
-    registrarOperacion(lote.clave(),actor.sub());
-    return jornada(seccion,fecha,true);
+    db.update("UPDATE ast_jornadas SET version=version+1 WHERE seccion_id=? AND fecha=?",seccion,fecha);
+    registrarOperacion(lote.clave(),actor.sub(),"AVANCE",huella);
+    return jornada(seccion,fecha,true,actor.sub());
   }
   @Transactional public Jornada publicar(Actor actor,UUID seccion,LocalDate fecha,int version,String clave,boolean confirmar,String motivo) {
     editable(actor,seccion,fecha);
     requerido(clave,"Clave de operación");
     if(fecha.isBefore(hoy()) && "DOCENTE".equals(actor.rol())) throw new SecurityException("Fecha docente vencida");
     if(fecha.isBefore(hoy())) requerido(motivo,"Motivo de regularización");
+    bloquearCalendario(fecha);
     asegurarJornada(seccion,fecha);
     Integer actual=db.queryForObject("SELECT version FROM ast_jornadas WHERE seccion_id=? AND fecha=? FOR UPDATE",
       Integer.class,seccion,fecha);
     if(!lectivo(seccion,fecha)) throw new Conflicto("La fecha dejó de ser lectiva");
-    if(operacionExistente(clave,actor.sub())) return jornada(seccion,fecha,true);
-    if(actual!=version) throw new Conflicto("La jornada cambió. Recarga antes de publicar.");
-    publicarBorradores(seccion,fecha,actor.sub(),motivo);
+    String huella=huella("PUBLICAR|"+seccion+"|"+fecha+"|"+version+"|"+confirmar+"|"+motivo);
+    if(operacionExistente(clave,actor.sub(),"PUBLICAR",huella)) return jornada(seccion,fecha,true,actor.sub());
+    if(version>actual) throw new Conflicto("La versión de la jornada es inválida");
+    publicarBorradores(seccion,fecha,actor.sub(),motivo,false);
     var j=jornada(seccion,fecha,false);
     if(j.alumnos().isEmpty()) throw new IllegalArgumentException("No hay estudiantes elegibles en el padrón de este día");
-    if(confirmar && j.alumnos().stream().anyMatch(a->a.marca()==null))
-      throw new IllegalArgumentException("Para confirmar marca primero a todo el padrón");
-    db.update("UPDATE ast_jornadas SET version=version+1,confirmada=? WHERE seccion_id=? AND fecha=?",confirmar,seccion,fecha);
-    registrarOperacion(clave,actor.sub());
+    db.update("UPDATE ast_jornadas SET version=version+1 WHERE seccion_id=? AND fecha=?",seccion,fecha);
+    registrarOperacion(clave,actor.sub(),"PUBLICAR",huella);
     return jornada(seccion,fecha,false);
   }
-  private void publicarBorradores(UUID seccion,LocalDate fecha,String actor,String motivo) {
+  private Set<UUID> publicarBorradores(UUID seccion,LocalDate fecha,String actor,String motivo,boolean cierre) {
     var padron=matriculas.padron(seccion,fecha);
     Map<UUID,UUID> matriculaPorPersona=new HashMap<>();
     for(var p:padron) matriculaPorPersona.put(p.personaId(),p.matriculaId());
-    var borradores=db.query("SELECT persona_id,marca FROM ast_borradores WHERE seccion_id=? AND fecha=? ORDER BY recibido_en,persona_id",
-      (r,n)->new Marca(r.getObject(1,UUID.class),r.getString(2)),seccion,fecha);
+    var borradores=db.query("SELECT persona_id,marca,actor_sub,base_registro_version FROM ast_borradores WHERE seccion_id=? AND fecha=? AND (? OR actor_sub=?) ORDER BY recibido_en,persona_id",
+      (r,n)->new Object[]{r.getObject(1,UUID.class),r.getString(2),r.getString(3),r.getObject(4,Integer.class)},seccion,fecha,cierre,actor);
+    Set<UUID> conflictos=new HashSet<>();
+    if(cierre) {
+      Map<UUID,String> valores=new HashMap<>();
+      for(var b:borradores) {
+        UUID persona=(UUID)b[0];String anterior=valores.putIfAbsent(persona,(String)b[1]);
+        if(anterior!=null && !anterior.equals(b[1])) conflictos.add(persona);
+      }
+    }
     for(var b:borradores) {
-      UUID matricula=matriculaPorPersona.get(b.personaId());
-      if(matricula==null) throw new Conflicto("Cambió el padrón. Conservar el avance y revisar la matrícula.");
-      var previo=db.query("SELECT id,marca,valido,seccion_id FROM ast_registros WHERE persona_id=? AND fecha=? AND valido FOR UPDATE",
-        (r,n)->new Object[]{r.getObject(1,UUID.class),r.getString(2),r.getBoolean(3),r.getObject(4,UUID.class)},b.personaId(),fecha);
+      UUID persona=(UUID)b[0];String valor=(String)b[1];String autor=(String)b[2];
+      if(conflictos.contains(persona)) continue;
+      UUID matricula=matriculaPorPersona.get(persona);
+      if(matricula==null) {
+        if(cierre){conflictos.add(persona);continue;}
+        throw new Conflicto("Cambió el padrón. Conservar el avance y revisar la matrícula.");
+      }
+      var previo=db.query("SELECT id,marca,valido,seccion_id,version FROM ast_registros WHERE persona_id=? AND fecha=? AND valido FOR UPDATE",
+        (r,n)->new Object[]{r.getObject(1,UUID.class),r.getString(2),r.getBoolean(3),r.getObject(4,UUID.class),r.getInt(5)},persona,fecha);
       if(!previo.isEmpty()) {
         Object[] p=previo.getFirst();
-        if(!seccion.equals(p[3])) throw new Conflicto("Existe una marca en otra sección. Requiere regularización.");
-        if(aprobada((UUID)p[0]) && !b.valor().equals(p[1]))
-          throw new Conflicto("Una incidencia justificada no se sobrescribe");
-        if(!b.valor().equals(p[1])) {
+        if(!seccion.equals(p[3]) || (!valor.equals(p[1]) &&
+            (b[3]==null || !b[3].equals(p[4]) || aprobada((UUID)p[0])))) {
+          if(cierre){conflictos.add(persona);continue;}
+          throw new Conflicto("La marca cambió en otra sesión o está justificada. Conserva el avance y revisa el hecho vigente.");
+        }
+        if(!valor.equals(p[1])) {
           db.update("UPDATE ast_registros SET marca=?,origen='HUMANO',version=version+1,actor_sub=?,publicado_en=now(),seccion_id=?,matricula_id=? WHERE id=?",
-            b.valor(),actor,seccion,matricula,p[0]);
+            valor,autor,seccion,matricula,p[0]);
           db.update("""
             INSERT INTO ast_justificacion_eventos(id,justificacion_id,accion,contenido,actor_sub)
             SELECT gen_random_uuid(),id,'OBSOLETA','La incidencia original fue corregida',?
@@ -292,34 +514,61 @@ public class AsistenciaService {
               resuelto_por=?,resuelto_en=now()
             WHERE registro_id=? AND estado='EN_REVISION'
             """,actor,p[0]);
-          auditar((UUID)p[0],seccion,fecha,b.personaId(),"CORREGIDA",(String)p[1],b.valor(),motivo,actor);
+          auditar((UUID)p[0],seccion,fecha,persona,"CORREGIDA",(String)p[1],valor,motivo,autor);
+          db.update("DELETE FROM ast_avisos_pendientes WHERE clave LIKE ? AND enviado_en IS NULL",
+            "marca:"+p[0]+":%");
+          avisarMarca((UUID)p[0],persona,seccion,fecha,valor,(Integer)p[4]+1);
         }
       } else {
+        if(b[3]!=null) {
+          if(cierre){conflictos.add(persona);continue;}
+          throw new Conflicto("La marca previa cambió. Conserva el avance y revisa el hecho vigente.");
+        }
         UUID id=UUID.randomUUID();
         db.update("INSERT INTO ast_registros(id,persona_id,matricula_id,seccion_id,fecha,marca,origen,actor_sub) VALUES(?,?,?,?,?,?,'HUMANO',?)",
-          id,b.personaId(),matricula,seccion,fecha,b.valor(),actor);
-        auditar(id,seccion,fecha,b.personaId(),"PUBLICADA",null,b.valor(),motivo,actor);
+          id,persona,matricula,seccion,fecha,valor,autor);
+        auditar(id,seccion,fecha,persona,"PUBLICADA",null,valor,motivo,autor);
+        avisarMarca(id,persona,seccion,fecha,valor,1);
       }
+      db.update("DELETE FROM ast_borradores WHERE seccion_id=? AND fecha=? AND persona_id=? AND actor_sub=?",
+        seccion,fecha,persona,autor);
     }
-    db.update("DELETE FROM ast_borradores WHERE seccion_id=? AND fecha=?",seccion,fecha);
+    return conflictos;
   }
-  private boolean operacionExistente(String clave,String actor) {
-    var anteriores=db.query("SELECT actor_sub FROM ast_operaciones WHERE clave=?",(r,n)->r.getString(1),clave);
+  private void avisarMarca(UUID registro,UUID persona,UUID seccion,LocalDate fecha,String marca,int version) {
+    if(!Set.of("FALTA","TARDANZA").contains(marca)) return;
+    db.update("""
+      INSERT INTO ast_avisos_pendientes(clave,tipo,destinatario_id,seccion_id,fecha,mensaje)
+      VALUES(?,'ESTUDIANTE',?,?,?,?) ON CONFLICT DO NOTHING
+      ""","marca:"+registro+":"+version,persona,seccion,fecha,
+      "FALTA".equals(marca)?"Se registró una falta el "+fecha+".":"Se registró una tardanza el "+fecha+".");
+  }
+  private String huella(String contenido) {
+    try { return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+      .digest(contenido.getBytes(StandardCharsets.UTF_8))); }
+    catch(java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+  }
+  private boolean operacionExistente(String clave,String actor,String tipo,String huella) {
+    var anteriores=db.query("SELECT actor_sub,tipo,huella FROM ast_operaciones WHERE clave=?",
+      (r,n)->new String[]{r.getString(1),r.getString(2),r.getString(3)},clave);
     if(anteriores.isEmpty()) return false;
-    if(!actor.equals(anteriores.getFirst())) throw new Conflicto("Clave de operación ya usada por otra cuenta");
+    if(!actor.equals(anteriores.getFirst()[0])||!tipo.equals(anteriores.getFirst()[1])||
+        !huella.equals(anteriores.getFirst()[2])) throw new Conflicto("Clave de operación reutilizada con otro contenido");
     return true;
   }
-  private void registrarOperacion(String clave,String actor) {
-    db.update("INSERT INTO ast_operaciones(clave,actor_sub,respuesta) VALUES(?,?,'{}'::jsonb)",clave,actor);
+  private void registrarOperacion(String clave,String actor,String tipo,String huella) {
+    db.update("INSERT INTO ast_operaciones(clave,actor_sub,respuesta,tipo,huella) VALUES(?,?,'{}'::jsonb,?,?)",
+      clave,actor,tipo,huella);
   }
   @Transactional public void cerrar(UUID seccion,LocalDate fecha) {
     if(!fecha.isBefore(hoy())||!lectivo(seccion,fecha)) return;
+    bloquearCalendario(fecha);
     asegurarJornada(seccion,fecha);
     db.queryForObject("SELECT version FROM ast_jornadas WHERE seccion_id=? AND fecha=? FOR UPDATE",Integer.class,seccion,fecha);
     if(!lectivo(seccion,fecha)) return;
     Boolean cerrado=db.queryForObject("SELECT cerrada_en IS NOT NULL FROM ast_jornadas WHERE seccion_id=? AND fecha=?",Boolean.class,seccion,fecha);
     if(Boolean.TRUE.equals(cerrado)) return;
-    publicarBorradores(seccion,fecha,"SISTEMA_CIERRE",null);
+    Set<UUID> conflictos=publicarBorradores(seccion,fecha,"SISTEMA_CIERRE",null,true);
     var padron=matriculas.padron(seccion,fecha);
     if(padron.isEmpty()) {
       db.update("UPDATE ast_jornadas SET cerrada_en=now(),version=version+1 WHERE seccion_id=? AND fecha=?",seccion,fecha);
@@ -331,14 +580,16 @@ public class AsistenciaService {
       db.update("UPDATE ast_jornadas SET cerrada_en=now(),alerta_sin_marcas=true,version=version+1 WHERE seccion_id=? AND fecha=?",seccion,fecha);
       return;
     }
-    for(var p:padron) if(!Boolean.TRUE.equals(db.queryForObject(
+    for(var p:padron) if(!conflictos.contains(p.personaId()) && !Boolean.TRUE.equals(db.queryForObject(
         "SELECT EXISTS(SELECT 1 FROM ast_registros WHERE persona_id=? AND fecha=? AND valido)",Boolean.class,p.personaId(),fecha))) {
       UUID id=UUID.randomUUID();
       db.update("INSERT INTO ast_registros(id,persona_id,matricula_id,seccion_id,fecha,marca,origen,actor_sub) VALUES(?,?,?,?,?,'FALTA','SISTEMA','SISTEMA_CIERRE')",
         id,p.personaId(),p.matriculaId(),seccion,fecha);
       auditar(id,seccion,fecha,p.personaId(),"FALTA_AUTOMATICA",null,"FALTA",null,"SISTEMA_CIERRE");
+      avisarMarca(id,p.personaId(),seccion,fecha,"FALTA",1);
     }
-    db.update("UPDATE ast_jornadas SET cerrada_en=now(),version=version+1 WHERE seccion_id=? AND fecha=?",seccion,fecha);
+    db.update("UPDATE ast_jornadas SET cerrada_en=now(),alerta_sin_marcas=?,version=version+1 WHERE seccion_id=? AND fecha=?",
+      !conflictos.isEmpty(),seccion,fecha);
   }
   public List<Historial> historial(UUID persona,int anio) {
     if(anio<2000||anio>2100) throw new IllegalArgumentException("Año inválido");
@@ -377,7 +628,7 @@ public class AsistenciaService {
         least(c.fin,?::date,coalesce(t.hasta,c.fin)),interval '1 day') dia
       WHERE c.anio=? AND coalesce((SELECT e.lectivo FROM ast_excepciones e
         WHERE e.fecha=dia::date AND (e.seccion_id=s.id OR e.seccion_id IS NULL)
-        ORDER BY e.seccion_id NULLS LAST LIMIT 1),
+        ORDER BY e.orden DESC LIMIT 1),
         extract(isodow FROM dia)::int=ANY(c.dias_semana))
       """,Integer.class,persona,hoy(),anio);
     int total=p+t+tj+f+j;
@@ -394,7 +645,7 @@ public class AsistenciaService {
           least(c.fin,?::date - 1),interval '1 day') dia
         WHERE c.anio=? AND coalesce((SELECT e.lectivo FROM ast_excepciones e
           WHERE e.fecha=dia::date AND (e.seccion_id=s.id OR e.seccion_id IS NULL)
-          ORDER BY e.seccion_id NULLS LAST LIMIT 1),
+          ORDER BY e.orden DESC LIMIT 1),
           extract(isodow FROM dia)::int=ANY(c.dias_semana))
       )
       SELECT d.fecha,d.id,d.nivel||' '||d.grado||'° '||d.nombre,
@@ -415,6 +666,7 @@ public class AsistenciaService {
     return salida;
   }
   public record ConteoJustificaciones(int anio,long cantidad) {}
+  public record Pagina<T>(List<T> resultados,long total,int pagina,int tamano) {}
   public List<ConteoJustificaciones> conteoJustificaciones() {
     return db.query("""
       SELECT extract(year from r.fecha)::int AS anio,count(*) AS cantidad
@@ -436,6 +688,40 @@ public class AsistenciaService {
       r.getObject(3,UUID.class),r.getString(4),r.getString(5),r.getDate(6).toLocalDate(),
       r.getString(7),r.getString(8),r.getInt(9),r.getString(10)),anio,anio);
   }
+  public Pagina<Justificacion> paginaJustificaciones(Integer anio,String estado,String tipo,String buscar,
+      UUID seccion,boolean antiguos,int pagina,int tamano,boolean recientes) {
+    int numero=Math.max(1,pagina), limite=Math.max(1,Math.min(100,tamano));
+    StringBuilder base=new StringBuilder("""
+      FROM ast_justificaciones j JOIN ast_registros r ON r.id=j.registro_id
+      JOIN per_personas p ON p.id=j.estudiante_id WHERE 1=1
+      """);
+    List<Object> args=new ArrayList<>();
+    if(anio!=null && !antiguos){base.append(" AND extract(year from r.fecha)=?");args.add(anio);}
+    if("EN_REVISION".equals(estado)) base.append(" AND j.estado='EN_REVISION' AND r.valido AND r.marca=j.marca_origen");
+    else if(estado!=null && !estado.isBlank()) {base.append(" AND j.estado=?");args.add(estado);}
+    if(tipo!=null && !tipo.isBlank()) {base.append(" AND j.marca_origen=?");args.add(tipo);}
+    if(seccion!=null) {base.append(" AND r.seccion_id=?");args.add(seccion);}
+    if(buscar!=null && !buscar.isBlank()) {
+      base.append("""
+         AND (translate(lower(p.nombres||' '||p.apellidos),'áéíóúü','aeiouu') LIKE ?
+          OR EXISTS(SELECT 1 FROM per_documentos d WHERE d.persona_id=p.id AND d.numero_normalizado ILIKE ?))
+        """);
+      String patron="%"+java.text.Normalizer.normalize(buscar.trim().toLowerCase(java.util.Locale.ROOT),
+        java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","")+"%";
+      args.add(patron);args.add("%"+buscar.trim()+"%");
+    }
+    long total=db.queryForObject("SELECT count(*) "+base,Long.class,args.toArray());
+    String orden=recientes?"DESC":"ASC";
+    List<Object> paginaArgs=new ArrayList<>(args);paginaArgs.add(limite);paginaArgs.add((numero-1)*limite);
+    var resultados=db.query("""
+      SELECT j.id,j.registro_id,j.estudiante_id,p.nombres||' '||p.apellidos,j.marca_origen,r.fecha,
+        j.estado,j.motivo,j.version,j.comentario_resolucion
+      """+base+" ORDER BY j.creado_en "+orden+",j.id "+orden+" LIMIT ? OFFSET ?",
+      (r,n)->new Justificacion(r.getObject(1,UUID.class),r.getObject(2,UUID.class),
+        r.getObject(3,UUID.class),r.getString(4),r.getString(5),r.getDate(6).toLocalDate(),
+        r.getString(7),r.getString(8),r.getInt(9),r.getString(10)),paginaArgs.toArray());
+    return new Pagina<>(resultados,total,numero,limite);
+  }
   public List<Justificacion> misJustificaciones(UUID persona) {
     return db.query("""
       SELECT j.id,j.registro_id,j.estudiante_id,p.nombres||' '||p.apellidos,j.marca_origen,r.fecha,
@@ -446,6 +732,21 @@ public class AsistenciaService {
       """,(r,n)->new Justificacion(r.getObject(1,UUID.class),r.getObject(2,UUID.class),
       r.getObject(3,UUID.class),r.getString(4),r.getString(5),r.getDate(6).toLocalDate(),
       r.getString(7),r.getString(8),r.getInt(9),r.getString(10)),persona);
+  }
+  public record ArchivoSolicitud(String nombre,byte[] datos) {}
+  public record SolicitudConAdjuntos(Justificacion solicitud,List<Adjunto> aceptados,List<String> rechazados) {}
+  @Transactional public SolicitudConAdjuntos solicitarConAdjuntos(Actor actor,UUID registro,String motivo,
+      String clave,List<ArchivoSolicitud> archivos) {
+    boolean repetida=Boolean.TRUE.equals(db.queryForObject(
+      "SELECT EXISTS(SELECT 1 FROM ast_operaciones WHERE clave=?)",Boolean.class,clave));
+    Justificacion solicitud=solicitar(actor,registro,motivo,clave);
+    if(repetida) return new SolicitudConAdjuntos(solicitud,adjuntos(actor,solicitud.id()),List.of());
+    List<Adjunto> aceptados=new ArrayList<>();List<String> rechazados=new ArrayList<>();
+    for(var archivo:archivos) {
+      try { aceptados.add(adjuntar(actor,solicitud.id(),archivo.nombre(),archivo.datos())); }
+      catch(IllegalArgumentException e) { rechazados.add(archivo.nombre()+": "+e.getMessage()); }
+    }
+    return new SolicitudConAdjuntos(solicitud,aceptados,rechazados);
   }
   @Transactional public Justificacion solicitar(Actor actor,UUID registro,String motivo,String clave) {
     rol(actor,"ESTUDIANTE"); requerido(clave,"Clave de operación");
@@ -502,17 +803,19 @@ public class AsistenciaService {
     db.update("INSERT INTO ast_justificacion_eventos(id,justificacion_id,accion,contenido,actor_sub) VALUES(?,?,?,?,?)",
       UUID.randomUUID(),id,aprobar?"APROBADA":"RECHAZADA",comentario,actor.sub());
     UUID estudiante=(UUID)estado.getFirst()[2];
-    db.update("INSERT INTO ast_avisos_pendientes(clave,tipo,destinatario_id,mensaje) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
-      "justificacion:"+id,"ESTUDIANTE",estudiante,aprobar?"Tu justificación de asistencia fue aprobada":"Tu justificación de asistencia fue rechazada; revisa el motivo");
+    LocalDate fecha=db.queryForObject("SELECT r.fecha FROM ast_registros r JOIN ast_justificaciones j ON j.registro_id=r.id WHERE j.id=?",LocalDate.class,id);
+    db.update("INSERT INTO ast_avisos_pendientes(clave,tipo,destinatario_id,fecha,mensaje) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
+      "justificacion:"+id,"ESTUDIANTE",estudiante,fecha,aprobar?"Tu justificación del "+fecha+" fue aprobada. Consulta el detalle.":"Tu justificación del "+fecha+" fue rechazada. Consulta el detalle.");
   }
   @Transactional public Salida salida(Actor actor,UUID persona,String estado,String motivo,String clave) {
     rol(actor,"COORDINACION","DIRECCION");
     requerido(clave,"Clave de operación"); motivo=requerido(motivo,"Motivo");
     if(!Set.of("AUTORIZADA","NO_AUTORIZADA").contains(estado)) throw new IllegalArgumentException("Estado de salida inválido");
-    if(operacionExistente(clave,actor.sub())) {
+    String huella=huella("SALIDA|"+persona+"|"+estado+"|"+motivo);
+    if(operacionExistente(clave,actor.sub(),"SALIDA",huella)) {
       var existente=db.query("SELECT id FROM ast_salidas WHERE id::text=(SELECT respuesta->>'id' FROM ast_operaciones WHERE clave=?)",
         (r,n)->r.getObject(1,UUID.class),clave);
-      if(!existente.isEmpty()) return salidas(persona).stream().filter(s->s.id().equals(existente.getFirst())).findFirst().orElseThrow();
+       if(!existente.isEmpty()) return salidaPorId(existente.getFirst());
       throw new Conflicto("Clave ya utilizada");
     }
     var matricula=db.query("SELECT id,seccion_id FROM mat_matriculas WHERE persona_id=? AND estado='VIGENTE' AND anio=? ORDER BY confirmado_en DESC LIMIT 1",
@@ -521,9 +824,20 @@ public class AsistenciaService {
     UUID id=UUID.randomUUID();
     db.update("INSERT INTO ast_salidas(id,persona_id,matricula_id,seccion_id,estado,motivo,actor_sub) VALUES(?,?,?,?,?,?,?)",
       id,persona,matricula.getFirst()[0],matricula.getFirst()[1],estado,motivo,actor.sub());
-    db.update("INSERT INTO ast_operaciones(clave,actor_sub,respuesta) VALUES(?,?,jsonb_build_object('id',?::text))",
-      clave,actor.sub(),id.toString());
-    return salidas(persona).stream().filter(s->s.id().equals(id)).findFirst().orElseThrow();
+    db.update("INSERT INTO ast_avisos_pendientes(clave,tipo,destinatario_id,fecha,mensaje) VALUES(?,'ESTUDIANTE',?,?,?)",
+      "salida:"+id,persona,hoy(),"Se registró una salida "+("AUTORIZADA".equals(estado)?"autorizada.":"no autorizada."));
+    db.update("INSERT INTO ast_operaciones(clave,actor_sub,respuesta,tipo,huella) VALUES(?,?,jsonb_build_object('id',?::text),'SALIDA',?)",
+      clave,actor.sub(),id.toString(),huella);
+    return salidaPorId(id);
+  }
+  private Salida salidaPorId(UUID id) {
+    return db.queryForObject("""
+      SELECT x.id,x.persona_id,p.nombres||' '||p.apellidos,s.nivel||' '||s.grado||'° '||s.nombre,
+        x.estado,x.motivo,x.ocurrido_en::text,x.actor_sub
+      FROM ast_salidas x JOIN per_personas p ON p.id=x.persona_id
+      JOIN ofe_secciones s ON s.id=x.seccion_id WHERE x.id=?
+      """,(r,n)->new Salida(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getString(4),
+        r.getString(5),r.getString(6),r.getString(7),r.getString(8)),id);
   }
   public List<Salida> salidas(UUID persona) {
     String filtro=persona==null?"":" WHERE x.persona_id=?";
@@ -531,25 +845,59 @@ public class AsistenciaService {
       SELECT x.id,x.persona_id,p.nombres||' '||p.apellidos,s.nivel||' '||s.grado||'° '||s.nombre,
         x.estado,x.motivo,x.ocurrido_en::text,x.actor_sub
       FROM ast_salidas x JOIN per_personas p ON p.id=x.persona_id JOIN ofe_secciones s ON s.id=x.seccion_id
-      """+filtro+" ORDER BY x.ocurrido_en DESC LIMIT 500",
+      """+filtro+" ORDER BY x.ocurrido_en DESC,x.id DESC",
       (r,n)->new Salida(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getString(4),
         r.getString(5),r.getString(6),r.getString(7),r.getString(8)),persona==null?new Object[]{}:new Object[]{persona});
+  }
+  public Pagina<Salida> paginaSalidas(String buscar,UUID seccion,LocalDate desde,LocalDate hasta,
+      String tipo,int pagina,int tamano) {
+    int numero=Math.max(1,pagina),limite=Math.max(1,Math.min(100,tamano));
+    StringBuilder base=new StringBuilder("""
+      FROM ast_salidas x JOIN per_personas p ON p.id=x.persona_id
+      JOIN ofe_secciones s ON s.id=x.seccion_id WHERE 1=1
+      """);
+    List<Object> args=new ArrayList<>();
+    if(seccion!=null){base.append(" AND x.seccion_id=?");args.add(seccion);}
+    if(desde!=null){base.append(" AND (x.ocurrido_en AT TIME ZONE 'America/Lima')::date>=?");args.add(desde);}
+    if(hasta!=null){base.append(" AND (x.ocurrido_en AT TIME ZONE 'America/Lima')::date<=?");args.add(hasta);}
+    if(tipo!=null&&!tipo.isBlank()){base.append(" AND x.estado=?");args.add(tipo);}
+    if(buscar!=null&&!buscar.isBlank()){
+      base.append("""
+         AND (translate(lower(p.nombres||' '||p.apellidos),'áéíóúü','aeiouu') LIKE ?
+          OR EXISTS(SELECT 1 FROM per_documentos d WHERE d.persona_id=p.id AND d.numero_normalizado ILIKE ?))
+        """);
+      args.add("%"+java.text.Normalizer.normalize(buscar.trim().toLowerCase(java.util.Locale.ROOT),
+        java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","")+"%");
+      args.add("%"+buscar.trim()+"%");
+    }
+    long total=db.queryForObject("SELECT count(*) "+base,Long.class,args.toArray());
+    List<Object> paginaArgs=new ArrayList<>(args);paginaArgs.add(limite);paginaArgs.add((numero-1)*limite);
+    var resultados=db.query("""
+      SELECT x.id,x.persona_id,p.nombres||' '||p.apellidos,s.nivel||' '||s.grado||'° '||s.nombre,
+        x.estado,x.motivo,x.ocurrido_en::text,x.actor_sub
+      """+base+" ORDER BY x.ocurrido_en DESC,x.id DESC LIMIT ? OFFSET ?",
+      (r,n)->new Salida(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getString(4),
+        r.getString(5),r.getString(6),r.getString(7),r.getString(8)),paginaArgs.toArray());
+    return new Pagina<>(resultados,total,numero,limite);
   }
   public record Adjunto(UUID id,UUID justificacionId,String nombre,String tipo,long tamano) {}
   @Transactional public Adjunto adjuntar(Actor actor,UUID justificacion,String nombre,byte[] datos) {
     rol(actor,"ESTUDIANTE");nombre=requerido(nombre,"Nombre de archivo");
-    if(datos==null||datos.length==0||datos.length>maxBytes) throw new IllegalArgumentException("Archivo vacío o demasiado grande");
+    if(datos==null||datos.length==0||datos.length>maxBytes) throw new IllegalArgumentException("El archivo debe tener hasta 5 MB");
     String tipo;
-    if(datos.length>=4&&datos[0]=='%'&&datos[1]=='P'&&datos[2]=='D'&&datos[3]=='F') tipo="application/pdf";
-    else if(datos.length>=3&&(datos[0]&255)==0xff&&(datos[1]&255)==0xd8&&(datos[2]&255)==0xff) tipo="image/jpeg";
-    else if(datos.length>=8&&(datos[0]&255)==0x89&&datos[1]=='P'&&datos[2]=='N'&&datos[3]=='G') tipo="image/png";
+    String extension=nombre.contains(".")?nombre.substring(nombre.lastIndexOf('.')+1).toLowerCase(java.util.Locale.ROOT):"";
+    if("pdf".equals(extension)&&datos.length>=8&&datos[0]=='%'&&datos[1]=='P'&&datos[2]=='D'&&datos[3]=='F'
+        &&new String(datos,Math.max(0,datos.length-64),Math.min(64,datos.length),StandardCharsets.ISO_8859_1).contains("%%EOF")) tipo="application/pdf";
+    else if(Set.of("jpg","jpeg").contains(extension)&&datos.length>=4&&(datos[0]&255)==0xff
+        &&(datos[1]&255)==0xd8&&(datos[datos.length-2]&255)==0xff&&(datos[datos.length-1]&255)==0xd9) tipo="image/jpeg";
+    else if("png".equals(extension)&&datos.length>=20&&(datos[0]&255)==0x89&&datos[1]=='P'
+        &&datos[2]=='N'&&datos[3]=='G'&&datos[4]==13&&datos[5]==10&&datos[6]==26&&datos[7]==10
+        &&datos[datos.length-8]=='I'&&datos[datos.length-7]=='E'&&datos[datos.length-6]=='N'&&datos[datos.length-5]=='D') tipo="image/png";
     else throw new IllegalArgumentException("Solo PDF, JPG o PNG válidos");
     var j=db.query("SELECT estado,estudiante_id,version FROM ast_justificaciones WHERE id=? FOR UPDATE",
       (r,n)->new Object[]{r.getString(1),r.getObject(2,UUID.class),r.getInt(3)},justificacion);
     if(j.isEmpty()||!actor.personaId().equals(j.getFirst()[1])) throw new SecurityException("Solicitud ajena");
     if(!"EN_REVISION".equals(j.getFirst()[0])) throw new Conflicto("La solicitud ya fue resuelta");
-    long cantidad=db.queryForObject("SELECT count(*) FROM ast_adjuntos WHERE justificacion_id=?",Long.class,justificacion);
-    if(cantidad>=maxAdjuntos) throw new IllegalArgumentException("Se alcanzó el límite de archivos por solicitud");
     UUID id=UUID.randomUUID();
     String clave="asistencia/"+justificacion+"/"+id;
     almacenamiento.guardar(clave,tipo,datos);
@@ -594,10 +942,11 @@ public class AsistenciaService {
     LocalDate dia=hoy();
     Calendario c=calendario(dia.getYear());
     if(c==null||hora().isBefore(LocalTime.parse(c.recordatorioHora()))) return;
+    bloquearCalendario(dia);
     for(var s:oferta.secciones(dia.getYear())) {
       if(!lectivo(s.id(),dia)) continue;
       Jornada j=jornada(s.id(),dia,false);
-      if(j.confirmada()||j.alumnos().isEmpty()||j.alumnos().stream().allMatch(a->a.marca()!=null)) continue;
+      if(j.alumnos().isEmpty()||(!hayAvances(s.id(),dia)&&j.alumnos().stream().allMatch(a->a.marca()!=null))) continue;
       for(UUID docente:asignaciones.docentes(s.id(),dia))
         db.update("""
           INSERT INTO ast_avisos_pendientes(clave,tipo,destinatario_id,seccion_id,fecha,mensaje)
@@ -615,11 +964,22 @@ public class AsistenciaService {
     for(var aviso:pendientes) {
       UUID seccion=(UUID)aviso.get("seccion_id");
       if(seccion==null) { vigentes.add(aviso);continue; }
+      if("ESTUDIANTE".equals(aviso.get("tipo"))) {
+        String clave=(String)aviso.get("clave");
+        String[] partes=clave.split(":");
+        boolean actual=partes.length==3 && Boolean.TRUE.equals(db.queryForObject("""
+          SELECT EXISTS(SELECT 1 FROM ast_registros WHERE id=? AND valido
+            AND marca IN ('FALTA','TARDANZA') AND version=?)
+          """,Boolean.class,UUID.fromString(partes[1]),Integer.parseInt(partes[2])));
+        if(actual) vigentes.add(aviso);
+        else db.update("DELETE FROM ast_avisos_pendientes WHERE clave=? AND enviado_en IS NULL",clave);
+        continue;
+      }
       LocalDate fecha=((Date)aviso.get("fecha")).toLocalDate();
       UUID destinatario=(UUID)aviso.get("destinatario_id");
       Jornada j=jornada(seccion,fecha,false);
-      if(!fecha.equals(hoy())||!j.lectivo()||j.confirmada()||j.alumnos().isEmpty()
-          ||j.alumnos().stream().allMatch(a->a.marca()!=null)
+      if(!fecha.equals(hoy())||!j.lectivo()||j.alumnos().isEmpty()
+          ||(!hayAvances(seccion,fecha)&&j.alumnos().stream().allMatch(a->a.marca()!=null))
           ||!asignaciones.docentes(seccion,fecha).contains(destinatario)) {
         db.update("DELETE FROM ast_avisos_pendientes WHERE clave=? AND enviado_en IS NULL",aviso.get("clave"));
       } else vigentes.add(aviso);

@@ -52,6 +52,43 @@ class PersonasHttpTest {
       .andExpect(jsonPath("$.resultados[0].id").value(maria.toString()));
   }
 
+  @Test void paginaDirectorioConTutoresProvisionalesSinIncluirlosEnSelectores() throws Exception {
+    UUID docente=crearPersona("DOCENTE",false,"987654323",null);
+    jdbc.update("UPDATE per_personas SET nombres='Ana',apellidos='Pagináble' WHERE id=?",docente);
+    UUID bruno=UUID.randomUUID(), carla=UUID.randomUUID();
+    jdbc.update("""
+      INSERT INTO doc_siagie_tutores(id,persona_id,nombres,apellidos,clave_nombre,datos_pendientes)
+      VALUES (?,NULL,'Bruno','Pagináble','paginable,bruno',true),
+        (?,NULL,'Carla','Pagináble','paginable,carla',true),
+        (gen_random_uuid(),?,'Ana','Pagináble','paginable,ana',false)
+      """,bruno,carla,docente);
+    var direccion=authentication(actor("DIRECCION",null));
+    String directorio="/api/erp/v1/personas?buscar=PAGINABLE&incluirTutoresProvisionales=true";
+    for (int pagina=0; pagina<3; pagina++) {
+      mvc.perform(get(directorio+"&tamano=1&pagina="+pagina).with(direccion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3))
+        .andExpect(jsonPath("$.resultados[0].id").value(List.of(docente,bruno,carla).get(pagina).toString()))
+        .andExpect(jsonPath("$.resultados[0].tutorProvisionalSiagie").value(pagina>0))
+        .andExpect(jsonPath("$.resultados[1]").doesNotExist());
+    }
+    mvc.perform(get(directorio+"&condicion=DOCENTE&vigente=false").with(direccion))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+      .andExpect(jsonPath("$.resultados[0].documento").doesNotExist())
+      .andExpect(jsonPath("$.resultados[0].condiciones.length()").value(0));
+    mvc.perform(get(directorio+"&condicion=DOCENTE&vigente=true").with(direccion))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+      .andExpect(jsonPath("$.resultados[0].id").value(docente.toString()));
+    mvc.perform(get(directorio+"&vigente=false").with(direccion))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2));
+    mvc.perform(get(directorio+"&condicion=ESTUDIANTE").with(direccion))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    mvc.perform(get("/api/erp/v1/personas?buscar=PAGINABLE&condicion=DOCENTE").with(direccion))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+      .andExpect(jsonPath("$.resultados[0].id").value(docente.toString()));
+    mvc.perform(get("/api/erp/v1/personas/"+bruno).with(direccion)).andExpect(status().isNotFound());
+    mvc.perform(get(directorio).with(authentication(actor("DOCENTE",docente)))).andExpect(status().isForbidden());
+  }
+
   private UUID crearPersona(String condicion, boolean provisional, String telefono, String correo) throws Exception {
     var cuerpo = new java.util.HashMap<String,Object>();
     cuerpo.put("nombres","Persona"); cuerpo.put("apellidos","Prueba");

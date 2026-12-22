@@ -78,6 +78,22 @@ public class SeguridadWeb {
   }
 
   @Bean @Order(1)
+  SecurityFilterChain seguridadDocumentosPropios(HttpSecurity http) throws Exception {
+    http.securityMatcher("/api/erp/v1/integracion/documentos-propios/**")
+      .authorizeHttpRequests(reglas -> reglas.requestMatchers(org.springframework.http.HttpMethod.GET, "/**")
+        .access((auth, contexto) -> new AuthorizationDecision(
+          auth.get() instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token
+          && "ESTUDIANTE".equals(token.getToken().getClaimAsString("tipo"))
+          && Boolean.TRUE.equals(token.getToken().getClaim("documentos_propios"))
+          && ID_SESION.matcher(java.util.Objects.toString(token.getToken().getClaim("referencia_erp"),"")).matches()))
+        .anyRequest().denyAll())
+      .oauth2ResourceServer(o -> o.jwt(org.springframework.security.config.Customizer.withDefaults()))
+      .sessionManagement(s -> s.sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
+      .csrf(c -> c.disable());
+    return http.build();
+  }
+
+  @Bean @Order(1)
   SecurityFilterChain asistenciaInterna(HttpSecurity http) throws Exception {
     http.securityMatcher("/api/erp/v1/integracion/asistencia/**")
       .authorizeHttpRequests(reglas -> reglas.anyRequest().access((auth,contexto) -> {
@@ -99,6 +115,14 @@ public class SeguridadWeb {
     http.authorizeHttpRequests(reglas -> reglas
         .requestMatchers("/actuator/health", "/actuator/info", "/error", "/oauth2/**",
           "/login/**", "/api/erp/v1/sesion").permitAll()
+        .requestMatchers("/api/erp/v1/administracion/solicitudes-acceso/**").access((auth, contexto) ->
+          new AuthorizationDecision(auth.get() instanceof OAuth2AuthenticationToken token
+            && token.getPrincipal() instanceof OidcUser usuario
+            && java.util.List.of("ADMINISTRADOR","DIRECCION","COORDINACION").contains(usuario.getClaimAsString("tipo"))))
+        .requestMatchers("/api/erp/v1/administracion/cuentas/**").access((auth, contexto) ->
+          new AuthorizationDecision(auth.get() instanceof OAuth2AuthenticationToken token
+            && token.getPrincipal() instanceof OidcUser usuario
+            && "ADMINISTRADOR".equals(usuario.getClaimAsString("tipo"))))
         .requestMatchers("/api/erp/v1/**").access((autenticacion, contexto) -> {
           var actual=autenticacion.get();
           boolean autorizado=actual instanceof OAuth2AuthenticationToken token

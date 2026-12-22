@@ -15,13 +15,21 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/identidad/integracion/v1/cuentas")
 public class IntegracionCuentasController {
-  public record Cuenta(UUID personaId, String tipo, String usuario, boolean activa) {}
+  public record Cuenta(UUID personaId, String tipo, String usuario, boolean activa,Boolean solicitarAlta) {
+    Cuenta(UUID personaId,String tipo,String usuario,boolean activa) { this(personaId,tipo,usuario,activa,null); }
+  }
   public record CuentaSiagie(String usuario) {}
-  public record Resultado(UUID cuentaId, String estado) {}
+  public record Resultado(UUID cuentaId, String estado,String usuario,String claveTemporal) {
+    Resultado(UUID cuentaId,String estado) { this(cuentaId,estado,null,null); }
+    @Override public String toString() { return "Resultado[cuentaId="+cuentaId+", estado="+estado+"]"; }
+  }
   private final JdbcTemplate jdbc;
   private final PasswordEncoder claves;
-  public IntegracionCuentasController(JdbcTemplate jdbc, PasswordEncoder claves) {
-    this.jdbc=jdbc; this.claves=claves;
+  private final TemporalesEstudiantiles temporales;
+  private final CustodiaSiagie custodia;
+  public IntegracionCuentasController(JdbcTemplate jdbc, PasswordEncoder claves,
+      TemporalesEstudiantiles temporales,CustodiaSiagie custodia) {
+    this.jdbc=jdbc; this.claves=claves; this.temporales=temporales; this.custodia=custodia;
   }
 
   @PutMapping("/{personaId}/{tipo}/siagie")
@@ -30,6 +38,7 @@ public class IntegracionCuentasController {
       @RequestBody CuentaSiagie entrada) {
     if (!List.of("DOCENTE","ESTUDIANTE").contains(tipo))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Tipo de cuenta no admitido");
+    if ("ESTUDIANTE".equals(tipo)) return reservarEstudianteSiagie(personaId,entrada.usuario());
     UUID existente = cuentaExistente(personaId,tipo);
     if (existente != null) return new Resultado(existente,"REUTILIZADA");
     String usuario = entrada.usuario() == null ? "" : entrada.usuario();
@@ -51,6 +60,67 @@ public class IntegracionCuentasController {
     return new Resultado(id,"CREADA");
   }
 
+  private Resultado reservarEstudianteSiagie(UUID personaId,String usuario) {
+    UUID existente=cuentaExistente(personaId,"ESTUDIANTE");
+    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    if (usuario==null || !usuario.matches("[0-9]{8}"))
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"DNI inicial inválido");
+    UUID id=UUID.randomUUID();
+    if (jdbc.update("""
+      INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio,resguardo_siagie,origen_siagie)
+      VALUES(?,?,?,'ESTUDIANTE',?,false,true,true,true) ON CONFLICT DO NOTHING
+      """,id,usuario,claves.encode(temporales.generar()),personaId)==1) {
+      temporales.auditar(id,"CUENTA_SIAGIE_EN_RESGUARDO","erp-integracion");
+      return new Resultado(id,"CREADA");
+    }
+    existente=cuentaExistente(personaId,"ESTUDIANTE");
+    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificador en uso por otra cuenta");
+  }
+
+  Resultado estudianteSiagie(UUID personaId,String usuario,String actor) {
+    var filas=jdbc.queryForList("""
+      SELECT id,usuario,clave_hash,resguardo_siagie,bloqueo_administrativo,cambio_clave_obligatorio
+      FROM cuentas WHERE referencia_erp=? AND tipo='ESTUDIANTE' FOR UPDATE
+      """,personaId);
+    if (!filas.isEmpty()) {
+      var actual=filas.getFirst();
+      UUID id=(UUID)actual.get("id");
+      if (!Boolean.TRUE.equals(actual.get("resguardo_siagie")) || Boolean.TRUE.equals(actual.get("bloqueo_administrativo")))
+        return new Resultado(id,"REUTILIZADA");
+      String vigente=(String)actual.get("usuario");
+      if (!vigente.matches("[0-9]{8}") || !vigente.equals(usuario))
+        throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificación en resguardo no coincide");
+      boolean reemplazar=claves.matches(vigente,(String)actual.get("clave_hash"));
+      String temporal=reemplazar?temporales.generar():null;
+      jdbc.update("""
+        UPDATE cuentas SET activo=true,resguardo_siagie=false,origen_siagie=true,clave_hash=?,
+        cambio_clave_obligatorio=?,sesion_version=sesion_version+1 WHERE id=?
+        """,reemplazar?claves.encode(temporal):actual.get("clave_hash"),
+        reemplazar||Boolean.TRUE.equals(actual.get("cambio_clave_obligatorio")),id);
+      temporales.revocar(id,vigente);
+      if (temporal!=null) custodia.actualizar(vigente,temporal);
+      temporales.auditar(id,"CUENTA_SIAGIE_HABILITADA",actor);
+      return new Resultado(id,"REUTILIZADA");
+    }
+    if (usuario==null || !usuario.matches("[0-9]{8}"))
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"DNI inicial inválido");
+    UUID id=UUID.randomUUID();
+    String temporal=temporales.generar();
+    int creadas=jdbc.update("""
+      INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio,origen_siagie)
+      VALUES(?,?,?,'ESTUDIANTE',?,true,true,true) ON CONFLICT DO NOTHING
+      """,id,usuario,claves.encode(temporal),personaId);
+    if (creadas==0) {
+      UUID concurrente=cuentaExistente(personaId,"ESTUDIANTE");
+      if (concurrente!=null) return new Resultado(concurrente,"REUTILIZADA");
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificador en uso por otra cuenta");
+    }
+    custodia.actualizar(usuario,temporal);
+    temporales.auditar(id,"CUENTA_SIAGIE_CREADA",actor);
+    return new Resultado(id,"CREADA");
+  }
+
   private UUID cuentaExistente(UUID personaId, String tipo) {
     return jdbc.query("SELECT id FROM cuentas WHERE referencia_erp=? AND tipo=?",
         (r,n) -> r.getObject(1,UUID.class),personaId,tipo).stream().findFirst().orElse(null);
@@ -62,6 +132,7 @@ public class IntegracionCuentasController {
     if (entrada==null || !personaId.equals(entrada.personaId()) || !tipo.equals(entrada.tipo())
         || !List.of("DOCENTE","ESTUDIANTE").contains(tipo))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Cuenta institucional inválida");
+    if ("ESTUDIANTE".equals(tipo)) return estudianteOrdinario(personaId,entrada);
     var existentes=jdbc.query("SELECT id,usuario,activo,clave_hash,cambio_clave_obligatorio,resguardo_siagie FROM cuentas WHERE referencia_erp=? AND tipo=? FOR UPDATE",
       (rs,n)->new Actual(rs.getObject(1,UUID.class),rs.getString(2),rs.getBoolean(3),rs.getString(4),rs.getBoolean(5),rs.getBoolean(6)),personaId,tipo);
     if (!existentes.isEmpty() && existentes.getFirst().resguardada())
@@ -98,6 +169,55 @@ public class IntegracionCuentasController {
         entrada.activa()?"CUENTA_INSTITUCIONAL_ACTUALIZADA":"CUENTA_INSTITUCIONAL_SUSPENDIDA");
     }
     return new Resultado(actual.id(),"REUTILIZADA");
+  }
+
+  private Resultado estudianteOrdinario(UUID persona,Cuenta entrada) {
+    var filas=jdbc.queryForList("""
+      SELECT id,usuario,origen_siagie,activo,bloqueo_administrativo,resguardo_siagie FROM cuentas
+      WHERE referencia_erp=? AND tipo='ESTUDIANTE' FOR UPDATE
+      """,persona);
+    if (!filas.isEmpty()) {
+      var actual=filas.getFirst();
+      UUID id=(UUID)actual.get("id");
+      if (entrada.activa() && Boolean.TRUE.equals(entrada.solicitarAlta())
+          && Boolean.TRUE.equals(actual.get("resguardo_siagie")) && !Boolean.TRUE.equals(actual.get("bloqueo_administrativo"))) {
+        String usuario=(String)actual.get("usuario");
+        if (!usuario.equals(entrada.usuario())) throw new ResponseStatusException(HttpStatus.CONFLICT,"El DNI de la cuenta no coincide");
+        String temporal=temporales.generar();
+        jdbc.update("""
+          UPDATE cuentas SET activo=true,resguardo_siagie=false,clave_hash=?,cambio_clave_obligatorio=true,
+            sesion_version=sesion_version+1 WHERE id=?
+          """,claves.encode(temporal),id);
+        temporales.revocar(id,usuario);
+        custodia.actualizar(usuario,null);
+        temporales.auditar(id,"CUENTA_ORDINARIA_HABILITADA","erp-integracion");
+        return new Resultado(id,"REUTILIZADA",usuario,temporal);
+      }
+      if (!Boolean.TRUE.equals(actual.get("origen_siagie")) && !Boolean.TRUE.equals(actual.get("resguardo_siagie"))
+          && !Boolean.TRUE.equals(actual.get("bloqueo_administrativo"))
+          && Boolean.TRUE.equals(actual.get("activo"))!=entrada.activa()) {
+        jdbc.update("UPDATE cuentas SET activo=?,sesion_version=sesion_version+1 WHERE id=?",entrada.activa(),id);
+        if (!entrada.activa()) temporales.revocar(id,(String)actual.get("usuario"));
+        temporales.auditar(id,entrada.activa()?"CUENTA_INSTITUCIONAL_ACTUALIZADA":"CUENTA_INSTITUCIONAL_SUSPENDIDA","erp-integracion");
+      }
+      return new Resultado(id,"REUTILIZADA");
+    }
+    if (!entrada.activa() || Boolean.FALSE.equals(entrada.solicitarAlta())) return new Resultado(null,"SIN_CUENTA");
+    String usuario=entrada.usuario();
+    if (usuario==null || !usuario.matches("[0-9]{8}"))
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"DNI requerido para el acceso estudiantil");
+    String temporal=temporales.generar();
+    UUID id=UUID.randomUUID();
+    if (jdbc.update("""
+      INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio)
+      VALUES(?,?,?,'ESTUDIANTE',?,true,true) ON CONFLICT DO NOTHING
+      """,id,usuario,claves.encode(temporal),persona)==0) {
+      UUID concurrente=cuentaExistente(persona,"ESTUDIANTE");
+      if (concurrente!=null) return new Resultado(concurrente,"REUTILIZADA");
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificador en uso por otra cuenta");
+    }
+    temporales.auditar(id,"CUENTA_INSTITUCIONAL_CREADA","erp-integracion");
+    return new Resultado(id,"CREADA",usuario,temporal);
   }
   private record Actual(UUID id,String usuario,boolean activa,String claveHash,boolean cambioClaveObligatorio,boolean resguardada) {}
 }

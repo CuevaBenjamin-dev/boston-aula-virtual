@@ -3,6 +3,7 @@ package pe.boston.aula;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,14 +33,14 @@ public class AsistenciaController {
   @GetMapping("/hoy/secciones") public JsonNode secciones(Authentication a) throws Exception {
     rol(a,"DOCENTE");return llamada("GET","/secciones",null,a);
   }
-  @GetMapping("/hoy/secciones/{id}") public JsonNode jornada(@PathVariable UUID id,Authentication a) throws Exception {
-    rol(a,"DOCENTE");return llamada("GET","/jornadas/"+id,null,a);
+  @GetMapping("/hoy/secciones/{id}") public JsonNode jornada(@PathVariable UUID id,@RequestParam LocalDate fecha,Authentication a) throws Exception {
+    rol(a,"DOCENTE");return llamada("GET","/jornadas/"+id+"?fecha="+fecha,null,a);
   }
-  @PutMapping("/hoy/secciones/{id}/avance") public JsonNode avance(@PathVariable UUID id,@RequestBody JsonNode p,Authentication a) throws Exception {
-    rol(a,"DOCENTE");return llamada("PUT","/jornadas/"+id+"/avance",p,a);
+  @PutMapping("/hoy/secciones/{id}/avance") public JsonNode avance(@PathVariable UUID id,@RequestParam LocalDate fecha,@RequestBody JsonNode p,Authentication a) throws Exception {
+    rol(a,"DOCENTE");return llamada("PUT","/jornadas/"+id+"/avance?fecha="+fecha,p,a);
   }
-  @PostMapping("/hoy/secciones/{id}/publicar") public JsonNode publicar(@PathVariable UUID id,@RequestBody JsonNode p,Authentication a) throws Exception {
-    rol(a,"DOCENTE");return llamada("POST","/jornadas/"+id+"/publicar",p,a);
+  @PostMapping("/hoy/secciones/{id}/publicar") public JsonNode publicar(@PathVariable UUID id,@RequestParam LocalDate fecha,@RequestBody JsonNode p,Authentication a) throws Exception {
+    rol(a,"DOCENTE");return llamada("POST","/jornadas/"+id+"/publicar?fecha="+fecha,p,a);
   }
   @GetMapping("/mi-asistencia") public JsonNode miAsistencia(@RequestParam int anio,Authentication a) throws Exception {
     rol(a,"ESTUDIANTE");return llamada("GET","/mi-asistencia?anio="+anio,null,a);
@@ -56,6 +57,28 @@ public class AsistenciaController {
   @PostMapping("/justificaciones/{registro}") public JsonNode solicitar(@PathVariable UUID registro,@RequestBody JsonNode p,Authentication a) throws Exception {
     rol(a,"ESTUDIANTE");return llamada("POST","/justificaciones/"+registro,p,a);
   }
+  @PostMapping(value="/justificaciones/{registro}/solicitud-con-adjuntos",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+  public JsonNode solicitarConAdjuntos(@PathVariable UUID registro,@RequestParam String motivo,
+      @RequestParam String clave,@RequestPart(value="archivo",required=false) MultipartFile[] archivos,
+      Authentication a) throws Exception {
+    rol(a,"ESTUDIANTE");
+    String borde="ast"+UUID.randomUUID().toString().replace("-","");
+    var cuerpo=new java.io.ByteArrayOutputStream();
+    for(var campo:new String[][]{{"motivo",motivo},{"clave",clave}}) {
+      cuerpo.write(("--"+borde+"\r\nContent-Disposition: form-data; name=\""+campo[0]+"\"\r\n\r\n"+campo[1]+"\r\n")
+        .getBytes(StandardCharsets.UTF_8));
+    }
+    if(archivos!=null) for(var archivo:archivos) {
+      if(archivo.getSize()>5_000_000) throw new IllegalArgumentException("Cada archivo debe tener hasta 5 MB");
+      String nombre=archivo.getOriginalFilename()==null?"adjunto":archivo.getOriginalFilename().replaceAll("[^a-zA-Z0-9._-]","_");
+      cuerpo.write(("--"+borde+"\r\nContent-Disposition: form-data; name=\"archivo\"; filename=\""+nombre+"\"\r\n"
+        +"Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+      cuerpo.write(archivo.getBytes());cuerpo.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+    cuerpo.write(("--"+borde+"--\r\n").getBytes(StandardCharsets.UTF_8));
+    return json.readTree(enviar("POST","/justificaciones/"+registro+"/solicitud-con-adjuntos",
+      cuerpo.toByteArray(),"multipart/form-data; boundary="+borde,a));
+  }
   @PostMapping("/justificaciones/{id}/complementar") public JsonNode complementar(@PathVariable UUID id,@RequestBody JsonNode p,Authentication a) throws Exception {
     rol(a,"ESTUDIANTE");return llamada("POST","/justificaciones/"+id+"/complementar",p,a);
   }
@@ -67,7 +90,7 @@ public class AsistenciaController {
     byte[] encabezado=("--"+borde+"\r\nContent-Disposition: form-data; name=\"archivo\"; filename=\""+nombre+"\"\r\n"
       +"Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8);
     byte[] finaliza=("\r\n--"+borde+"--\r\n").getBytes(StandardCharsets.UTF_8);
-    if(archivo.getSize()>2_000_000) throw new IllegalArgumentException("Archivo mayor a 2 MB");
+    if(archivo.getSize()>5_000_000) throw new IllegalArgumentException("Archivo mayor a 5 MB");
     byte[] contenido=archivo.getBytes();
     byte[] envio=new byte[encabezado.length+contenido.length+finaliza.length];
     System.arraycopy(encabezado,0,envio,0,encabezado.length);

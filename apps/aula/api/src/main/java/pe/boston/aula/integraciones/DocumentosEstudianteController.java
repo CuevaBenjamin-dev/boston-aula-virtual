@@ -1,0 +1,46 @@
+package pe.boston.aula.integraciones;
+
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.annotation.RegisteredOAuth2AuthorizedClient;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/aula/documentos")
+public class DocumentosEstudianteController {
+  private final ErpCliente erp;
+
+  public DocumentosEstudianteController(ErpCliente erp) { this.erp=erp; }
+
+  @GetMapping
+  public ResponseEntity<byte[]> listar(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+      .body(erp.documentoPropio(credencial(actor,cliente),null));
+  }
+
+  @GetMapping("/{edicion}")
+  public ResponseEntity<byte[]> pdf(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente,
+      @PathVariable UUID edicion,@RequestParam(defaultValue="false") boolean descargar) {
+    var disposicion=descargar?ContentDisposition.attachment():ContentDisposition.inline();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .header(HttpHeaders.CONTENT_DISPOSITION,disposicion.filename("libreta-siagie.pdf").build().toString())
+      .body(erp.documentoPropio(credencial(actor,cliente),edicion));
+  }
+
+  private String credencial(OidcUser actor, OAuth2AuthorizedClient cliente) {
+    if (actor==null || !"ESTUDIANTE".equals(actor.getClaimAsString("tipo")))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    return cliente.getAccessToken().getTokenValue();
+  }
+}

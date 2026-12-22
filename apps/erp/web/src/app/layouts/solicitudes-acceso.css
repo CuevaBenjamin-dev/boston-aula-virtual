@@ -1,0 +1,35 @@
+@media (max-width: 950px) {
+  .app.erp-solicitudes-acceso { grid-template-columns: minmax(0, 1fr); }
+  .erp-solicitudes-acceso .barra-lateral { min-width: 0; }
+  .erp-solicitudes-acceso .barra-lateral nav { max-width: 100%; }
+}
+
+@media (max-width: 550px) {
+  .erp-solicitudes-acceso .per-panel-cabecera { flex-wrap: wrap; }
+}
+.navegacion .erp-solicitudes-conteo {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #edf4f8;
+  color: #20578d;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.navegacion .erp-solicitudes-conteo.con-vencidas { background: #d4002b; color: #fff; }
+.tarjeta-modulo .erp-solicitudes-aviso { margin: 0; color: #9b261c; font-weight: 700; }
+
+.erp-solicitudes-acceso .per-pagina > div:first-child > .per-secundario {
+  display: inline-flex;
+  margin: 0;
+  text-decoration: none;
+}

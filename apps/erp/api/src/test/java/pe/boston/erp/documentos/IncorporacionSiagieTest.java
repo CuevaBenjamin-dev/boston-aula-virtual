@@ -25,14 +25,20 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import pe.boston.erp.asistencia.AsistenciaService;
 import pe.boston.erp.documentos.application.IncorporacionSiagie;
+import pe.boston.erp.documentos.infrastructure.OriginalesSiagie;
 import pe.boston.erp.plataforma.IntegracionInstitucional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -43,6 +49,7 @@ class IncorporacionSiagieTest {
   private static final String ACTOR="coordinacion-sintetica";
   private static final PostgreSQLContainer DB=new PostgreSQLContainer("postgres:18.6-alpine");
   private static final Map<String,String> ENVIOS=new ConcurrentHashMap<>();
+  private static final String PROPIOS="/api/erp/v1/integracion/documentos-propios";
   private static HttpServer destino;
 
   @DynamicPropertySource static void entorno(DynamicPropertyRegistry r) throws Exception {
@@ -54,6 +61,18 @@ class IncorporacionSiagieTest {
     destino=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
     destino.createContext("/",ex -> {
       String ruta=ex.getRequestURI().getPath();
+      if (ruta.equals("/api/identidad/administracion/cuentas")) {
+        byte[] respuesta="{\"cuentas\":[],\"haySiguiente\":false}".getBytes(StandardCharsets.UTF_8);
+        int codigo="Bearer administracion-sintetica".equals(ex.getRequestHeaders().getFirst("Authorization"))?200:403;
+        ex.sendResponseHeaders(codigo,respuesta.length);
+        try (var out=ex.getResponseBody()) { out.write(respuesta); }
+        return;
+      }
+      if (ruta.equals("/api/identidad/documentos/estado")) {
+        ex.sendResponseHeaders("Bearer habilitada".equals(ex.getRequestHeaders().getFirst("Authorization"))?204:403,-1);
+        ex.close();
+        return;
+      }
       byte[] cuerpo=ex.getRequestBody().readAllBytes();
       if (!ruta.equals("/token")) ENVIOS.put(ruta,new String(cuerpo,StandardCharsets.UTF_8));
       String respuesta=ruta.equals("/token") ? "{\"access_token\":\"sintetico\"}" : "{\"estado\":\"CONFIRMADA\"}";
@@ -73,6 +92,80 @@ class IncorporacionSiagieTest {
   @Autowired JdbcTemplate db;
   @Autowired ObjectMapper json;
   @Autowired IncorporacionSiagie servicio;
+  @Autowired ClientRegistrationRepository registros;
+  @Autowired OAuth2AuthorizedClientService clientes;
+  @MockitoBean OriginalesSiagie originales;
+
+  @Test void administracionErpSeLimitaAlRolAdministrador() throws Exception {
+    String ruta="/api/erp/v1/administracion/cuentas";
+    var administrador=actor("admin-sintetico","ADMINISTRADOR");
+    var token=new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,"administracion-sintetica",
+        Instant.now().minusSeconds(30),Instant.now().plusSeconds(300));
+    clientes.saveAuthorizedClient(new OAuth2AuthorizedClient(registros.findByRegistrationId("boston-erp"),
+        administrador.getName(),token),administrador);
+    mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
+    mvc.perform(get(ruta).with(authentication(actor(ACTOR,"COORDINACION")))).andExpect(status().isForbidden());
+    mvc.perform(get(ruta).with(authentication(administrador))).andExpect(status().isOk())
+      .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.cuentas").isArray());
+    mvc.perform(get("/api/erp/v1/resumen").with(authentication(administrador))).andExpect(status().isForbidden());
+  }
+
+  @Test void consultaSoloUltimaEdicionPropiaPublicadaInclusoSinMatricula() throws Exception {
+    UUID propio=UUID.randomUUID(), ajeno=UUID.randomUUID(), grupo=UUID.randomUUID();
+    UUID lote=lote(ACTOR,2);
+    estudianteSinMatricula(propio,"90122001");
+    estudianteSinMatricula(ajeno,"90122002");
+    db.update("INSERT INTO doc_siagie_grupos(id,anio,nivel,grado,seccion) VALUES(?,2026,'PRIMARIA',3,'Z9')",grupo);
+    diagnostico(lote,1,"90122001","PERSONA, UNO","202601","Z9","TUTORA SINTÉTICA");
+    diagnostico(lote,2,"90122002","PERSONA, DOS","202602","Z9","TUTORA SINTÉTICA");
+    db.update("INSERT INTO doc_siagie_proceso(lote_id,posicion,grupo_id) VALUES(?,1,?),(?,2,?)",lote,grupo,lote,grupo);
+    byte[] pdf="%PDF-1.7\nPrueba sintetica".getBytes(StandardCharsets.US_ASCII);
+    UUID anterior=edicion(lote,propio,1,"a",1,true,pdf);
+    UUID vigente=edicion(lote,propio,1,"a",2,true,pdf);
+    UUID borrador=edicion(lote,propio,1,"a",3,false,pdf);
+    UUID otraPersona=edicion(lote,ajeno,2,"b",1,true,pdf);
+    org.mockito.Mockito.when(originales.leer(OriginalesSiagie.claveEdicion(vigente),pdf.length)).thenReturn(pdf);
+    mvc.perform(get(PROPIOS)).andExpect(status().isUnauthorized());
+    mvc.perform(get(PROPIOS).with(jwt().jwt(j->j.claim("tipo","DOCENTE")))).andExpect(status().isForbidden());
+    mvc.perform(get(PROPIOS).with(jwt().jwt(j->j.tokenValue("revocada").claim("tipo","ESTUDIANTE")
+        .claim("referencia_erp",propio.toString()).claim("documentos_propios",true)))).andExpect(status().isForbidden());
+    var estudiante=jwt().jwt(j->j.tokenValue("habilitada").claim("tipo","ESTUDIANTE")
+      .claim("referencia_erp",propio.toString()).claim("documentos_propios",true));
+    mvc.perform(get(PROPIOS).with(estudiante)).andExpect(status().isOk())
+      .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.length()").value(1))
+      .andExpect(jsonPath("$[0].id").value(vigente.toString())).andExpect(jsonPath("$[0].numero").value(2));
+    for (UUID noVisible : List.of(anterior,borrador,otraPersona))
+      mvc.perform(get(PROPIOS+"/"+noVisible).with(estudiante)).andExpect(status().isNotFound());
+    mvc.perform(get(PROPIOS+"/"+vigente).with(estudiante)).andExpect(status().isOk())
+      .andExpect(header().string("Cache-Control","no-store")).andExpect(content().bytes(pdf));
+    org.mockito.Mockito.verify(originales).leer(OriginalesSiagie.claveEdicion(vigente),pdf.length);
+    org.mockito.Mockito.verifyNoMoreInteractions(originales);
+  }
+
+  private void estudianteSinMatricula(UUID persona,String dni) {
+    db.update("""
+      WITH persona AS (
+        INSERT INTO per_personas(id,nombres,apellidos,fecha_nacimiento)
+        VALUES(?,'Persona','Sintética',DATE '2016-01-01') RETURNING id
+      ), condicion AS (
+        INSERT INTO per_condiciones(id,persona_id,tipo) SELECT ?,id,'ESTUDIANTE' FROM persona
+      )
+      INSERT INTO per_documentos(id,persona_id,tipo_codigo,pais_emisor,numero,numero_normalizado,principal)
+        SELECT ?,id,'DNI','PE',?,?,true FROM persona
+      """,persona,UUID.randomUUID(),UUID.randomUUID(),dni,dni);
+  }
+
+  private UUID edicion(UUID lote,UUID persona,int posicion,String huella,int numero,boolean publica,byte[] pdf) throws Exception {
+    UUID id=UUID.randomUUID();
+    db.update("""
+      INSERT INTO doc_siagie_ediciones(id,huella_documental,numero,lote_id,posicion,estudiante_id,firmas,
+        ajustes,sha256,bytes,creado_por,publicado_por,publicado_en)
+      VALUES(?,?,?,?,?,?,ARRAY[?::uuid,?::uuid],'{}'::jsonb,?,?,?,CASE WHEN ? THEN 'sintético' END,CASE WHEN ? THEN now() END)
+      """,id,huella.repeat(64),numero,lote,posicion,persona,UUID.randomUUID(),UUID.randomUUID(),
+      java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pdf)),
+      pdf.length,ACTOR,publica,publica);
+    return id;
+  }
   @Autowired IntegracionInstitucional integracion;
   @Autowired AsistenciaService asistencia;
 

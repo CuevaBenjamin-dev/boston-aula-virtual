@@ -8,8 +8,8 @@ spring:
     name: api-erp-boston
   servlet:
     multipart:
-      max-file-size: 2MB
-      max-request-size: 3MB
+      max-file-size: 5MB
+      max-request-size: 100MB
   modulith:
     detection-strategy: explicitly-annotated
   datasource:

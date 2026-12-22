@@ -181,7 +181,7 @@ public class ProcesamientoLibretas {
     var tutoria=tutores.tutoria(datos,fecha);
     if (tutoria==null) { estado(t,"FIRMAS","Falta una tutoría documental con firma para este ámbito"); return; }
     if (!tutores.confirmado(tutoria,tutor,datos)) {
-      estado(t,"TUTOR","Dirección debe confirmar el tutor y su firma para el ámbito");
+      estado(t,"TUTOR","Confirma el tutor y su firma para el ámbito documental");
       return;
     }
     Firmas aplicables=resolver(t,fecha);
@@ -201,7 +201,7 @@ public class ProcesamientoLibretas {
     final Clave clave;
     final UUID grupo;
     TutorPorConfirmar(Clave clave,UUID grupo) {
-      super(HttpStatus.CONFLICT,"Dirección debe verificar el tutor de igual nombre");
+      super(HttpStatus.CONFLICT,"Verifica el tutor de igual nombre");
       this.clave=clave; this.grupo=grupo;
     }
   }
@@ -226,13 +226,17 @@ public class ProcesamientoLibretas {
   }
 
   static LocalDate fechaDocumental(Datos datos) {
-    var fecha=EMISION.matcher(DiagnosticoPdf.normalizar(datos.emision()));
-    if (fecha.find() && Integer.parseInt(fecha.group(3))==datos.anio()) {
+    return fechaDocumental(datos.anio(),datos.emision());
+  }
+
+  static LocalDate fechaDocumental(int anio,String emision) {
+    var fecha=EMISION.matcher(DiagnosticoPdf.normalizar(emision));
+    if (fecha.find() && Integer.parseInt(fecha.group(3))==anio) {
       int mes=MESES.indexOf(fecha.group(2))+1;
-      try { return LocalDate.of(datos.anio(),Month.of(mes),Integer.parseInt(fecha.group(1))); }
+      try { return LocalDate.of(anio,Month.of(mes),Integer.parseInt(fecha.group(1))); }
       catch (java.time.DateTimeException ignorada) { /* Se conserva el año declarado. */ }
     }
-    return LocalDate.of(datos.anio(),12,31);
+    return LocalDate.of(anio,12,31);
   }
 
   private Firmas resolver(Trabajo t,LocalDate fecha) {
@@ -271,14 +275,31 @@ public class ProcesamientoLibretas {
       copia=pdf.firmar(original,List.of(new FirmadoSiagiePdf.Bloque(tutor,tutorPng,null),
           new FirmadoSiagiePdf.Bloque(direc,direccionPng,null)));
     }
+    UUID id=guardarEdicion(t,actor,previa,aplicables,new Correccion(ajusteTutor,ajusteDir),copia,null);
+    if (ajustes!=null) {
+      aprender(t,actor,estructuraTutor,"TUTORIA",ajustes.tutor());
+      aprender(t,actor,estructuraDir,"DIRECCION",ajustes.direccion());
+    }
+    boolean automatico=ajustes==null && "AUTOMATICA".equals(t.modo());
+    if (automatico) publicar(t,id,actor);
+    else estado(t,"LISTA","Copia firmada, pendiente de confirmación");
+  }
+
+  private UUID guardarEdicion(Trabajo t,String actor,Revision previa,Firmas aplicables,Correccion ajustes,
+      byte[] copia,UUID auditada) {
     UUID id=UUID.randomUUID();
     UUID estudiante=db.queryForObject("SELECT estudiante_id FROM doc_siagie_incorporaciones WHERE lote_id=? AND posicion=?",
         UUID.class,t.clave().lote(),t.clave().posicion());
+    var metadatos=json.createObjectNode();
+    metadatos.set("tutor",json.valueToTree(ajustes.tutor()));
+    metadatos.set("direccion",json.valueToTree(ajustes.direccion()));
+    metadatos.put("politicaGeometria",FirmadoSiagiePdf.POLITICA_GEOMETRIA);
+    if (auditada!=null) metadatos.put("reparaEdicion",auditada.toString());
     db.update("""
         INSERT INTO doc_siagie_ediciones(id,huella_documental,numero,lote_id,posicion,estudiante_id,firmas,ajustes,sha256,bytes,creado_por)
         VALUES(?,?,?,?,?,?,?::uuid[],?::jsonb,?,?,?)
         """,id,t.huella(),previa==null?1:previa.numero()+1,t.clave().lote(),t.clave().posicion(),estudiante,
-        arreglo(aplicables.ids()),json.writeValueAsString(new Correccion(ajusteTutor,ajusteDir)),LotesSiagie.huella(copia),copia.length,actor);
+        arreglo(aplicables.ids()),json.writeValueAsString(metadatos),LotesSiagie.huella(copia),copia.length,actor);
     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
       @Override public void afterCompletion(int estado) {
         if (estado==STATUS_ROLLED_BACK) {
@@ -290,14 +311,8 @@ public class ProcesamientoLibretas {
       }
     });
     s3.guardar(claveEdicion(id),copia);
-    evento(db,id,"LIBRETA_FIRMADA",actor);
-    if (ajustes!=null) {
-      aprender(t,actor,estructuraTutor,"TUTORIA",ajustes.tutor());
-      aprender(t,actor,estructuraDir,"DIRECCION",ajustes.direccion());
-    }
-    boolean automatico=ajustes==null && "AUTOMATICA".equals(t.modo());
-    if (automatico) publicar(t,id,actor);
-    else estado(t,"LISTA","Copia firmada, pendiente de confirmación");
+    evento(db,id,auditada==null?"LIBRETA_FIRMADA":"LIBRETA_REGENERADA",actor);
+    return id;
   }
 
   private static String estructura(Resultado pdf,Zona zona) {
@@ -335,7 +350,13 @@ public class ProcesamientoLibretas {
         SELECT e.numero,e.id,a.sha256,e.ajustes::text FROM doc_siagie_ediciones e
         JOIN doc_archivos_siagie a ON (a.lote_id,a.posicion)=(e.lote_id,e.posicion)
         WHERE e.huella_documental=? ORDER BY e.numero DESC LIMIT 1
-        """,(r,n)->new Revision(r.getInt(1),r.getObject(2,UUID.class),r.getString(3).strip(),json.readValue(r.getString(4),Correccion.class)),
+        """,(r,n)->{
+          var nodo=json.readTree(r.getString(4));
+          boolean vigente=nodo.path("politicaGeometria").asInt()==FirmadoSiagiePdf.POLITICA_GEOMETRIA;
+          return new Revision(r.getInt(1),r.getObject(2,UUID.class),r.getString(3).strip(),
+              vigente?new Correccion(json.treeToValue(nodo.get("tutor"),Ajuste.class),
+                  json.treeToValue(nodo.get("direccion"),Ajuste.class)):new Correccion(null,null));
+        },
         t.huella()).stream().findFirst().orElse(null);
   }
 
@@ -352,7 +373,7 @@ public class ProcesamientoLibretas {
         """,estado,motivo,t.clave().lote(),t.clave().posicion());
   }
 
-  private static String claveEdicion(UUID id) { return "siagie/ediciones/"+id+".pdf"; }
+  private static String claveEdicion(UUID id) { return OriginalesSiagie.claveEdicion(id); }
 
   private byte[] original(Trabajo t) throws IOException {
     byte[] bytes=s3.leer(LotesSiagie.clave(t.hash()),LotesSiagie.LIMITE_BYTES);
@@ -368,7 +389,10 @@ public class ProcesamientoLibretas {
   public List<Avance> avances(String actor,UUID lote) {
     verificarLote(actor,lote);
     return db.query("""
-        SELECT p.posicion,p.estado,p.motivo,g.anio,g.nivel,g.grado,g.seccion,e.id,e.numero,
+        SELECT p.posicion,p.estado,CASE p.motivo
+          WHEN 'Dirección debe confirmar el tutor y su firma para el ámbito' THEN 'Confirma el tutor y su firma para el ámbito documental'
+          WHEN 'Dirección debe verificar el tutor de igual nombre' THEN 'Verifica el tutor de igual nombre'
+          ELSE p.motivo END,g.anio,g.nivel,g.grado,g.seccion,e.id,e.numero,
           e.publicado_en IS NOT NULL,(SELECT 1 FROM doc_siagie_publicacion_vigente v WHERE v.id=e.id) IS NOT NULL,e.creado_en::text
         FROM doc_siagie_proceso p LEFT JOIN doc_siagie_grupos g ON p.grupo_id=g.id
         LEFT JOIN LATERAL (SELECT * FROM doc_siagie_ediciones v WHERE v.lote_id=p.lote_id AND v.posicion=p.posicion
@@ -418,6 +442,11 @@ public class ProcesamientoLibretas {
     return tutores.candidato(datos,fechaDocumental(datos));
   }
 
+  public List<?> tutoriasPendientes(String propietario,UUID lote) {
+    verificarLote(propietario,lote);
+    return tutores.pendientes(lote);
+  }
+
   @Transactional
   public void confirmarTutor(String propietario,String actor,UUID lote,int posicion,ConfirmarTutor datos) {
     var t=buscar(propietario,lote,posicion,true);
@@ -435,12 +464,12 @@ public class ProcesamientoLibretas {
     db.update("""
         WITH pendientes AS (
           SELECT p.lote_id,p.posicion FROM doc_siagie_proceso p JOIN doc_siagie_grupos g ON p.grupo_id=g.id
-          WHERE p.estado IN ('TUTOR','FIRMAS') AND g.anio=? AND g.nivel=? AND g.grado=? AND (?='' OR g.seccion=?)
+          WHERE p.lote_id=? AND p.estado IN ('TUTOR','FIRMAS') AND g.anio=? AND g.nivel=? AND g.grado=? AND (?='' OR g.seccion=?)
           FOR UPDATE OF p SKIP LOCKED
         )
         UPDATE doc_siagie_proceso p SET estado='EN_COLA',siguiente_en=now(),intentos=0
         FROM pendientes c WHERE (p.lote_id,p.posicion)=(c.lote_id,c.posicion)
-        """,extraidos.anio(),extraidos.nivel(),extraidos.grado(),seccion,seccion);
+        """,lote,extraidos.anio(),extraidos.nivel(),extraidos.grado(),seccion,seccion);
   }
 
   @Transactional
@@ -450,6 +479,47 @@ public class ProcesamientoLibretas {
         || ajustes.tutor()==null && ajustes.direccion()==null)
       throw conflicto("Se necesita una corrección verificada de la posición");
     avanzar(t,ajustes,actor);
+  }
+
+  @Transactional
+  public UUID repararGeometria(String propietario,String actor,UUID lote,int posicion,UUID auditada) {
+    var t=buscar(propietario,lote,posicion,true);
+    if (t.huella()==null || !List.of("PUBLICADA","LISTA").contains(t.estado()))
+      throw conflicto("Se requiere una edición auditada de esta libreta");
+    bloquearDocumento(t);
+    bloquear(db);
+    var previa=ultima(t);
+    if (previa==null) throw falta("Edición");
+    var existente=db.query("""
+        SELECT id FROM doc_siagie_ediciones WHERE id=? AND lote_id=? AND posicion=? AND ajustes->>'reparaEdicion'=?
+        """,(r,n)->r.getObject(1,UUID.class),previa.id(),lote,posicion,auditada.toString());
+    if (!existente.isEmpty()) return existente.getFirst();
+    if (!previa.id().equals(auditada) || !previa.hashOriginal().equals(t.hash()) || !Boolean.TRUE.equals(
+        db.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM doc_siagie_ediciones WHERE id=? AND lote_id=? AND posicion=?
+              AND COALESCE(ajustes->>'politicaGeometria','')<>?)
+            """,Boolean.class,auditada,lote,posicion,Integer.toString(FirmadoSiagiePdf.POLITICA_GEOMETRIA))))
+      throw conflicto("La edición auditada cambió o ya usa la geometría vigente");
+    var documento=t.pdf();
+    var datos=documento.datos();
+    var fecha=fechaDocumental(datos);
+    Firmas aplicables=resolver(t,fecha);
+    if (aplicables==null || !tutores.confirmado(tutores.tutoria(datos,fecha),tutores.tutor(lote,posicion),datos))
+      throw conflicto("Las firmas ya no se pueden identificar y autorizar para la fecha documental");
+    if (documento.firmaDigital() || documento.tutor().size()!=1 || documento.direccion().size()!=1)
+      throw conflicto("Se necesitan dos zonas de firma inequívocas en el original");
+    try {
+      var copia=pdf.firmar(original(t),List.of(
+          new FirmadoSiagiePdf.Bloque(documento.tutor().getFirst(),imagenes(actor,aplicables.tutor()),null),
+          new FirmadoSiagiePdf.Bloque(documento.direccion().getFirst(),imagenes(actor,aplicables.direccion()),null)));
+      UUID id=guardarEdicion(t,actor,previa,aplicables,new Correccion(null,null),copia,auditada);
+      estado(t,"LISTA","Edición regenerada. Revisa la copia antes de confirmar la publicación");
+      return id;
+    } catch (FirmadoSiagiePdf.Geometria e) {
+      throw conflicto(e.getMessage());
+    } catch (IOException | SdkException e) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"No se pudo verificar el original o guardar la copia privada");
+    }
   }
 
   public List<Edicion> ediciones(String actor,UUID lote,int posicion) {
@@ -474,6 +544,10 @@ public class ProcesamientoLibretas {
         SELECT EXISTS(SELECT 1 FROM doc_siagie_ediciones WHERE id=? AND lote_id=? AND posicion=? AND publicado_en IS NOT NULL)
         """,Boolean.class,edicion,lote,posicion));
     if (publicada) return;
+    if (!Boolean.TRUE.equals(db.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM doc_siagie_ediciones WHERE id=? AND ajustes->>'politicaGeometria'=?)
+        """,Boolean.class,edicion,Integer.toString(FirmadoSiagiePdf.POLITICA_GEOMETRIA))))
+      throw conflicto("Esta copia requiere la validación de tamaño y posición vigente");
     var datos=t.pdf().datos();
     var fecha=fechaDocumental(datos);
     Firmas actuales=resolver(t,fecha);

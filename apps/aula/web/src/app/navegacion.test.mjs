@@ -5,11 +5,11 @@ import {menuVisible,rutasAplicacion,tituloRuta} from './navegacion.ts';
 const perfil=(tipo,developer=false)=>({tipo,developer});
 const rutas=(tipo,modulos,developer)=>menuVisible(perfil(tipo,tipo==='ADMINISTRADOR'),modulos,developer).map(([ruta])=>ruta);
 
-test('Estudiante y Docente conservan sus menús y no reciben administración heredada',()=>{
+test('Estudiante accede al espacio documental y Docente conserva su menú',()=>{
   const estudiante=rutas('ESTUDIANTE');
   const docente=rutas('DOCENTE');
-  assert.ok(estudiante.includes('/pagos'));
-  assert.ok(estudiante.includes('/tareas'));
+  assert.deepEqual(estudiante, ['/','/documentos','/cuenta']);
+  assert.equal(tituloRuta('/documentos','ESTUDIANTE'),'Mis documentos');
   assert.ok(docente.includes('/tareas'));
   assert.ok(docente.includes('/notas'));
   assert.ok(!docente.includes('/pagos'));

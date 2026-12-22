@@ -38,7 +38,6 @@ export function FichaTutorSiagie({ sesion }: { sesion: Sesion }) {
       <div className="per-titulo"><div>
         <p className="etiqueta">TUTORÍA PROVISIONAL SIAGIE</p>
         <h2>{ficha.tutor.nombres} {ficha.tutor.apellidos}</h2>
-        <p>DNI y datos de contacto pendientes de regularización.</p>
       </div></div>
       <section className="per-panel">
         <div className="per-panel-cabecera"><h3>Tutorías históricas</h3></div>

@@ -88,3 +88,35 @@ it('registra Dirección institucional sin pedir ficha y la excluye de las tutor�
   expect(screen.queryByRole('option', { name: 'Dirección institucional' })).toBeNull()
   expect((screen.getByRole('button', { name: 'Guardar tutoría' }) as HTMLButtonElement).disabled).toBe(true)
 })
+
+it('muestra a Coordinación la autorización SIAGIE únicamente para tutorías', async () => {
+  const titulares = [
+    { id: 'tutora', nombre: 'Tutora de prueba', origen: 'PROVISIONAL' },
+    { id: 'direccion', nombre: 'Dirección institucional', origen: 'INSTITUCIONAL' },
+  ]
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    const ruta = url.slice(base.length)
+    if (ruta === '/titulares') return respuesta(titulares)
+    if (ruta.endsWith('/imagenes')) return respuesta([{ id: ruta.split('/')[2], tipo: 'FIRMA', etiqueta: 'Ensayo' }])
+    if (ruta.endsWith('/versiones')) return respuesta([{ id: ruta.split('/')[2] + '-v1', numero: 1, desde: '2026-01-01' }])
+    if (ruta.startsWith('/tutorias?')) return respuesta({ tutorias: [], referenciaSiagie: [] })
+    if (ruta.endsWith('/autorizaciones')) return respuesta([])
+    throw new Error('Ruta inesperada')
+  }))
+  render(<FirmasDocumentales sesion={sesion} />)
+  await screen.findByRole('option', { name: /Tutora de prueba/ })
+  const titular = screen.getByLabelText('Titular registrado')
+  fireEvent.change(titular, { target: { value: 'tutora' } })
+  await screen.findByRole('option', { name: 'Firma · Ensayo' })
+  fireEvent.change(screen.getByLabelText('Serie de imagen'), { target: { value: 'tutora' } })
+  fireEvent.change(await screen.findByLabelText('Versiones conservadas'), { target: { value: 'tutora-v1' } })
+  expect((screen.getByLabelText('Función') as HTMLSelectElement).value).toBe('TUTORIA')
+  expect((screen.getByLabelText('Tipo documental') as HTMLInputElement).readOnly).toBe(true)
+  expect(screen.queryByRole('option', { name: 'Dirección' })).toBeNull()
+  fireEvent.change(titular, { target: { value: 'direccion' } })
+  await screen.findByRole('option', { name: 'Firma · Ensayo' })
+  fireEvent.change(screen.getByLabelText('Serie de imagen'), { target: { value: 'direccion' } })
+  fireEvent.change(await screen.findByLabelText('Versiones conservadas'), { target: { value: 'direccion-v1' } })
+  await screen.findByText('Todavía no hay autorizaciones para esta versión.')
+  expect(screen.queryByRole('button', { name: 'Autorizar uso de esta versión' })).toBeNull()
+})

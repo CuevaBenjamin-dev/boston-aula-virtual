@@ -9,6 +9,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Instant;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
@@ -113,16 +114,19 @@ public class Seguridad {
     });
     http.csrf(c -> c.ignoringRequestMatchers("/api/identidad/**"))
       .authorizeHttpRequests(a -> a.requestMatchers("/actuator/health", "/error", "/login", "/restablecer", "/.well-known/**", "/api/identidad/restablecer").permitAll()
+      .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/identidad/familiar/solicitudes",
+          "/api/identidad/familiar/seguimiento").permitAll()
       .requestMatchers("/api/identidad/integracion/**").hasAuthority("SCOPE_identidad.provision")
       .requestMatchers("/api/identidad/estado/**").hasAuthority("SCOPE_erp.read")
       .requestMatchers("/api/identidad/docentes").hasRole("DIRECCION")
       .requestMatchers("/api/identidad/directorio", "/api/identidad/mi-clave", "/clave-inicial").authenticated()
+      .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/identidad/documentos/estado").hasRole("ESTUDIANTE")
       .requestMatchers("/api/identidad/**").hasRole("ADMINISTRADOR")
       .anyRequest().authenticated())
       .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter)))
       .formLogin(f -> f.loginPage("/login").permitAll().failureHandler((request, response, error) -> {
         String usuario = request.getParameter("username");
-        if (usuario != null) {
+        if (usuario != null && usuario.length() <= 120) {
           jdbc.update("UPDATE cuentas SET intentos_fallidos=intentos_fallidos+1, bloqueado_hasta=CASE WHEN intentos_fallidos >= 4 THEN now() + interval '15 minutes' ELSE bloqueado_hasta END WHERE usuario=?", usuario);
           jdbc.update("INSERT INTO auditoria_seguridad(id,accion,detalle) VALUES (?, 'LOGIN_FALLIDO', ?)", UUID.randomUUID(), usuario);
         }
@@ -211,7 +215,7 @@ public class Seguridad {
   @Bean JwtDecoder jwtDecoder(JWKSource<SecurityContext> jwk) {
     return OAuth2AuthorizationServerConfiguration.jwtDecoder(jwk);
   }
-  @Bean OAuth2TokenCustomizer<JwtEncodingContext> claims(JdbcTemplate jdbc) {
+  @Bean OAuth2TokenCustomizer<JwtEncodingContext> claims(JdbcTemplate jdbc, PasswordEncoder encoder) {
     return context -> {
       if (AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
         if ("aula-servicio".equals(context.getRegisteredClient().getClientId()))
@@ -219,7 +223,10 @@ public class Seguridad {
         return;
       }
       String usuario = context.getPrincipal().getName();
-      jdbc.query("SELECT id,tipo,referencia_erp,developer,tesoreria,activo,sesion_version FROM cuentas WHERE usuario=?", rs -> {
+      jdbc.query("""
+        SELECT id,tipo,referencia_erp,developer,tesoreria,activo,sesion_version,
+          cambio_clave_obligatorio,resguardo_siagie,clave_hash FROM cuentas WHERE usuario=?
+        """, rs -> {
         if (!rs.getBoolean("activo")) throw new IllegalStateException("Cuenta suspendida");
         context.getClaims().claim("cuenta_id", rs.getString("id"));
         context.getClaims().claim("tipo", rs.getString("tipo"));
@@ -227,6 +234,15 @@ public class Seguridad {
         context.getClaims().claim("developer", rs.getBoolean("developer"));
         context.getClaims().claim("tesoreria", rs.getBoolean("tesoreria"));
         context.getClaims().claim("sesion_version", rs.getInt("sesion_version"));
+        if (org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())
+            && "aula-bff".equals(context.getRegisteredClient().getClientId())
+            && "ESTUDIANTE".equals(rs.getString("tipo")) && rs.getString("referencia_erp") != null
+            && !rs.getBoolean("cambio_clave_obligatorio") && !rs.getBoolean("resguardo_siagie")
+            && !encoder.matches(usuario,rs.getString("clave_hash"))) {
+          // UserInfo reconstruye los claims desde el registro JDBC de la autorización.
+          context.getClaims().audience(new ArrayList<>(List.of("aula-bff","api-erp")));
+          context.getClaims().claim("documentos_propios",true);
+        }
       }, usuario);
     };
   }

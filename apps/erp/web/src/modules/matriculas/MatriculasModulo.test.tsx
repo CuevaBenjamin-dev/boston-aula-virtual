@@ -20,6 +20,22 @@ beforeEach(()=>{document.cookie='XSRF-TOKEN=csrf-test';Object.defineProperty(HTM
 afterEach(()=>{cleanup();vi.unstubAllGlobals()})
 async function elegirSeccion(){await screen.findByRole('option',{name:'Primaria'});await userEvent.selectOptions(await screen.findByRole('combobox',{name:'Nivel'}),'PRIMARIA');await userEvent.selectOptions(screen.getByRole('combobox',{name:'Grado'}),'3');await userEvent.selectOptions(screen.getByRole('combobox',{name:'Sección'}),seccion)}
 describe('Matrículas renovadas',()=>{
+  it('muestra la ubicación del expediente histórico sin incluirla en la oferta ordinaria',async()=>{
+    vi.stubGlobal('fetch',vi.fn((entrada:RequestInfo|URL)=>{
+      const ruta=String(entrada)
+      if(ruta.includes('/oferta/secciones'))return respuesta([])
+      if(ruta.includes('/matriculas/contexto?'))return respuesta({ ...contexto, apoderados: [] })
+      if(ruta.endsWith(`/matriculas/${id}`))return respuesta({
+        ...ficha({},'FINALIZADA'),anio:2026,ubicacion:{...ubicacion,anio:2026,grado:1,nombre:'A'},origenSiagie2026:true,
+      })
+      return base(ruta)
+    }))
+    abrir(`/matriculas/${id}`)
+    const panel=await screen.findByRole('heading',{name:'Información académica'})
+    expect(within(panel.closest('section')!).getByText('Primaria')).toBeTruthy()
+    expect(within(panel.closest('section')!).getByText('1.º A')).toBeTruthy()
+    expect(screen.getByText('Sin proyección')).toBeTruthy()
+  })
   it('conserva el borrador al avanzar y volver a los datos del estudiante nuevo',async()=>{
     let borrador:Record<string,unknown>={}
     const fetchMock=vi.fn((entrada:RequestInfo|URL,opciones?:RequestInit)=>{const ruta=String(entrada);const b=base(ruta);if(b)return b;if(ruta.includes('/matriculas/contexto?'))return respuesta({personaId:null,estudianteValido:false,menor:null,expedientes:[],apoderados:[]});if(ruta.endsWith('/matriculas')&&opciones?.method==='POST'){borrador=JSON.parse(String(opciones.body)).datos;return respuesta(ficha(borrador))}if(ruta.endsWith(`/matriculas/${id}`))return respuesta(ficha(borrador));throw new Error(`Ruta inesperada: ${ruta}`)})

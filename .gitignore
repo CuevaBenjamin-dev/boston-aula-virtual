@@ -1,5 +1,7 @@
 .env
 cuentas-iniciales.local.txt
+.custodia-siagie.local/
+CREDENCIALES_ESTUDIANTILES_SIAGIE_2026.md
 /docs/firmas/
 **/target/
 **/node_modules/

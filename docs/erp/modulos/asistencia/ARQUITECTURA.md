@@ -13,4 +13,10 @@ flowchart LR
   E -->|avisos idempotentes| A
 ```
 
-El avance se guarda en `ast_borradores`, separado de `ast_registros`. Cada jornada usa versión y clave de operación. El cierre y las excepciones usan transacciones ERP; la entrega de avisos se confirma de forma independiente, con reintentos.
+El avance se guarda en `ast_borradores` por actor, sección, fecha y estudiante, separado de `ast_registros`. Cada jornada usa versión y clave de operación ligada al contenido; un conflicto sobre el mismo hecho devuelve 409 y conserva el avance privado. El cierre publica cambios recuperables sin atribuirlos al ejecutor y deja los conflictos visibles. La fecha se propaga explícitamente desde la jornada abierta.
+
+El calendario utiliza un orden efectivo de decisiones globales y particulares. La modificación de base y el lote de excepciones revalidan versión e impacto dentro de una transacción; la recuperación exige procedencia de invalidación demostrable. La entrega de avisos se confirma independientemente tras persistir la referencia mínima en Aula, con reintentos y sin copiar el expediente. Los adjuntos permanecen en el almacén privado existente; ERP controla metadatos, permisos y descarga.
+
+Las escrituras de jornada, el cierre y los recordatorios toman un bloqueo compartido de la fila del calendario anual antes de modificar la jornada. Los cambios de base y de excepción toman bloqueo exclusivo antes de evaluar el impacto. Así, una publicación no puede insertarse entre la revalidación y la invalidación del cambio lectivo.
+
+Cuando una modificación base vuelve no lectiva una fecha, también retira los avances privados de esa jornada aunque todavía no existan hechos oficiales. El historial `AVANCE_RECIBIDO` conserva la recepción previa; el impacto y el motivo condicional se calculan sobre hechos oficiales que se invalidan.

@@ -3,7 +3,10 @@ import { tokenCsrf } from '../../shared/api/erp'
 
 export type Condicion = 'ESTUDIANTE' | 'DOCENTE' | 'PERSONAL_INSTITUCIONAL' | 'APODERADO'
 export type Capacidades = { registrar: boolean; consultar: boolean; editarContacto: boolean; corregirIdentidad: boolean; gestionarVinculos: boolean; gestionarCondiciones: boolean; eliminarRegistroIncorrecto: boolean; accesoDocentePendiente: boolean; personaPropiaId: string | null }
-export type Resumen = { id: string; nombres: string; apellidos: string; documento: string | null; condiciones: Condicion[] }
+export type Resumen = {
+  id: string; nombres: string; apellidos: string; documento: string | null; condiciones: Condicion[]
+  tutorProvisionalSiagie?: boolean
+}
 export type Pagina = { resultados: Resumen[]; total: number; pagina: number; tamano: number }
 export type Documento = { id: string; tipo: string; pais: string; numero: string; principal: boolean; vigenteDesde: string; vigenteHasta: string | null }
 export type CondicionRegistro = { id: string; tipo: Condicion; vigenteDesde: string; vigenteHasta: string | null; motivoDesactivacion: string | null }

@@ -127,8 +127,8 @@ it('solicita confirmación y recupera la incorporación histórica y su estado d
   expect(incorporado).toBe(false)
   fireEvent.click(boton)
   await screen.findByText('Incorporación completada')
-  expect(screen.getByText('Datos pendientes de regularización')).toBeTruthy()
-  expect(screen.getByText('Fecha de nacimiento pendiente')).toBeTruthy()
+  expect(screen.queryByText('Datos pendientes de regularización')).toBeNull()
+  expect(screen.queryByText('Fecha de nacimiento pendiente')).toBeNull()
   expect(screen.getByText('Cuenta de estudiante · Confirmada por Identidad')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Ver diagnóstico del PDF 1' }))
   expect(screen.getByRole('link', { name: 'Ver ficha del estudiante' }).getAttribute('href')).toBe('/personas/alumno-ficticio')
@@ -137,4 +137,41 @@ it('solicita confirmación y recupera la incorporación histórica y su estado d
   const original = screen.getByText('Ver conciliación anterior a la incorporación').closest('details')
   expect(original?.open).toBe(false)
   expect(original?.textContent).toContain('No encontrado')
+})
+
+it('permite a Coordinación confirmar todo el ámbito incorporado', async () => {
+  document.cookie = 'XSRF-TOKEN=ensayo'
+  const posiciones = Array.from({ length: 17 }, (_, i) => i + 1)
+  const final = { ...lote, modoPublicacion: 'CONFIRMADA', estado: 'TERMINADO', terminados: 17, cantidad: 17,
+    archivos: posiciones.map(posicion => ({ posicion, estado: 'REVISION' })) }
+  const ambito = { anio: 2026, nivel: 'PRIMARIA', grado: 5, seccion: '' }
+  let autorizaron = false
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === base + '/activo') return json(final)
+    if (url === base || url.endsWith('/incorporaciones')) return json([])
+    if (url.endsWith('/configuracion-incorporacion')) return json({ habilitado: true })
+    if (url.endsWith('/libretas')) return json(posiciones.map(posicion => ({ posicion, estado: autorizaron ? 'EN_COLA' : 'TUTOR' })))
+    if (url.endsWith('/libretas/grupos')) return json([])
+    if (url.endsWith('/tutorias-pendientes')) return json([{
+      posiciones, ambito, fichaId: 'tutor-ficticio', provisional: true,
+      firma: { tutoriaId: 'tutoria', titular: 'Ada Paz', nombrePdf: 'PAZ, ADA EJEMPLO',
+        fecha: '2026-12-18', versiones: [{ id: 'firma', etiqueta: 'Firma 2026', numero: 1 }] },
+    }])
+    if (url.endsWith('/1/tutor') && init.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ tutoriaId: 'tutoria', versionId: 'firma', sustento: 'Verificado' })
+      autorizaron = true
+      return new Response(null, { status: 204 })
+    }
+    throw new Error('Solicitud inesperada')
+  })
+  vi.stubGlobal('fetch',fetchMock)
+  render(<MemoryRouter><DocumentosModulo sesion={sesion} /></MemoryRouter>)
+  const resumen = await screen.findByText(/Confirmar tutoría.*17 libretas/)
+  fireEvent.click(resumen)
+  expect(screen.getByText('Publicación con confirmación')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Ver ficha provisional' }).getAttribute('href')).toBe('/personas/tutores-siagie/tutor-ficticio')
+  fireEvent.change(screen.getByLabelText('Sustento de la autorización'), { target: { value: 'Verificado' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Vincular tutor y autorizar firma' }))
+  await waitFor(() => expect(autorizaron).toBe(true))
+  expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
 })

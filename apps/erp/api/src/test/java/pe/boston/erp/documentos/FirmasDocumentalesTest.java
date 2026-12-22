@@ -114,9 +114,10 @@ class FirmasDocumentalesTest {
     UUID titular=id(respuesta(postJson("/titulares/"+pendiente+"/conciliar",Map.of("origen","PROVISIONAL","referencia",provisional),"COORDINACION")),"id");
     UUID titularRelevo=id(respuesta(postJson("/titulares",Map.of("origen","PROVISIONAL","referencia",reemplazo),"COORDINACION")),"id");
     assertEquals(titular,id(respuesta(postJson("/titulares",Map.of("origen","PROVISIONAL","referencia",provisional),"COORDINACION")),"id"));
-    autorizar(firma,"COORDINACION","TUTORIA",previo,2031,"01-01","12-31").andExpect(status().isForbidden());
     autorizar(firma,"DIRECCION","TUTORIA",previo,2032,"01-01","12-31").andExpect(status().isConflict());
-    respuesta(autorizar(firma,"DIRECCION","TUTORIA",previo,2031,"01-01","12-31"));
+    UUID autorizada=id(respuesta(autorizar(firma,"COORDINACION","TUTORIA",previo,2031,"01-01","12-31")),"id");
+    assertEquals("prueba-COORDINACION",db.queryForObject(
+        "SELECT actor_sub FROM doc_firmas_eventos WHERE recurso_id=? AND accion='USO_AUTORIZADO'",String.class,autorizada));
     assertEquals(List.of(new UsoFirmas.Uso(firma,"COMBINADA")),resolver(2031,"02-05","A"));
     assertTrue(resolver(2032,"02-05","A").isEmpty());
 
@@ -210,20 +211,31 @@ class FirmasDocumentalesTest {
     String flujo="/api/erp/v1/documentos/siagie/lotes/"+lote+"/libretas";
     var coordinacion=authentication(actor("COORDINACION"));
     var direccion=authentication(actor("DIRECCION"));
+    mvc.perform(get(flujo+"/tutorias-pendientes").with(authentication(actor("ESTUDIANTE"))))
+        .andExpect(status().isForbidden());
+    mvc.perform(get(flujo+"/tutorias-pendientes").with(coordinacion)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].posiciones[0]").value(1))
+        .andExpect(jsonPath("$[0].provisional").value(true))
+        .andExpect(jsonPath("$[0].firma.versiones[0].id").value(version.toString()));
     mvc.perform(get(flujo+"/1/tutor").with(direccion)).andExpect(status().isOk())
         .andExpect(jsonPath("$.versiones[0].id").value(version.toString()));
     var confirmar=Map.of("tutoriaId",ambito,"versionId",version,"sustento","Validación sintética del ámbito");
-    mvc.perform(post(flujo+"/1/tutor").with(coordinacion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post(flujo+"/1/tutor").with(authentication(actor("ESTUDIANTE"))).with(csrf()).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsBytes(confirmar))).andExpect(status().isForbidden());
-    mvc.perform(post(flujo+"/1/tutor").with(direccion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post(flujo+"/1/tutor").with(coordinacion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsBytes(confirmar))).andExpect(status().isNoContent());
+    assertEquals("prueba-COORDINACION",db.queryForObject(
+        "SELECT actor_sub FROM doc_siagie_tutores_confirmados WHERE tutoria_id=?",String.class,ambito));
     procesarPendientes();
     assertEquals(List.of("CUENTAS","CUENTAS","FIRMAS"),avance(lote));
     confirmarIdentidadSimulada(lote);
-    libretas.reanudar("prueba-COORDINACION",lote);
+    mvc.perform(post(flujo+"/reanudar").with(coordinacion).with(csrf())).andExpect(status().isNoContent());
     procesarPendientes();
     assertEquals(List.of("PUBLICADA","PUBLICADA","FIRMAS"),avance(lote));
     assertEquals(1L,conteo("doc_siagie_tutores_confirmados"));
+    mvc.perform(get(flujo+"/tutorias-pendientes").with(direccion)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(0));
     assertEquals(2L,conteo("doc_siagie_publicacion_vigente"));
     assertEquals(0L,db.queryForObject("SELECT count(*) FROM erp_solicitudes_externas WHERE sistema='AULA'",Long.class));
     assertEquals(0L,conteo("mat_tramos_asistencia"));

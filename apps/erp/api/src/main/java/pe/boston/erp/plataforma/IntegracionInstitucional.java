@@ -6,10 +6,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -29,8 +27,13 @@ public class IntegracionInstitucional {
     List<UUID> estudiantes,List<UUID> finalizados,List<Docente> docentes) {}
   public record Perfil(int version,UUID personaId,String tipo,String nombre) {}
   private record Solicitud(UUID id,String sistema,String entidadTipo,UUID entidadId,String accion,int intentos) {}
-  private record Persona(UUID id,String nombres,String apellidos,LocalDate nacimiento,String documento) {}
+  private record Persona(UUID id,String nombres,String apellidos,String documento,String dni) {}
   private record Par(UUID seccion,UUID asignatura) {}
+  public record EntregaTemporal(String usuario,String claveTemporal) {
+    @Override public String toString() { return "EntregaTemporal[credencial reservada]"; }
+  }
+  private record Temporal(EntregaTemporal datos, Instant vence) {}
+  private final Map<UUID,Temporal> temporales=new java.util.concurrent.ConcurrentHashMap<>();
   private final JdbcTemplate db;
   private final ObjectMapper json=new ObjectMapper();
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -50,6 +53,7 @@ public class IntegracionInstitucional {
   @Scheduled(fixedDelay=15000,initialDelay=8000)
   public void ejecutar() {
     try {
+      temporales.entrySet().removeIf(fila -> fila.getValue().vence().isBefore(Instant.now()));
       reconciliar();
       db.update("UPDATE erp_solicitudes_externas SET estado='ERROR',motivo='Entrega interrumpida; se reintentará',actualizado_en=now() WHERE estado='PROCESANDO' AND actualizado_en<now()-interval '2 minutes'");
       for (int n=0;n<60;n++) {
@@ -167,13 +171,24 @@ public class IntegracionInstitucional {
 
   private void enviarCuenta(Solicitud s,UUID persona,String tipo) throws Exception {
     String usuario=usuarioSiagie(persona,tipo);
-    if (usuario!=null && "ESTUDIANTE".equals(tipo)) {
+    boolean alta="MATRICULA".equals(s.entidadTipo()) && "CUENTA_ESTUDIANTE".equals(s.accion());
+    if (usuario!=null && "ESTUDIANTE".equals(tipo) && !alta) {
       enviarCuentaSiagie(s,persona,tipo,usuario);
       return;
     }
-    var foto=cuenta(persona,tipo);
+    var cuenta=cuenta(persona,tipo);
+    var foto=new Cuenta(cuenta.personaId(),cuenta.tipo(),cuenta.usuario(),cuenta.activa(),alta);
     String ruta=identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/"+tipo;
-    enviar(ruta,foto,s.id());
+    var resultado=enviar(ruta,foto,s.id());
+    if (alta && resultado.hasNonNull("claveTemporal")) {
+      var entrega=new EntregaTemporal(resultado.path("usuario").asText(),resultado.path("claveTemporal").asText());
+      temporales.put(s.entidadId(),new Temporal(entrega,Instant.now().plus(Duration.ofMinutes(15))));
+    }
+  }
+
+  public EntregaTemporal tomarTemporal(UUID matricula) {
+    Temporal dato=temporales.remove(matricula);
+    return dato!=null && dato.vence().isAfter(Instant.now())?dato.datos():null;
   }
 
   private String usuarioSiagie(UUID persona,String tipo) {
@@ -202,33 +217,26 @@ public class IntegracionInstitucional {
     return new Perfil(1,id,tipo,(p.nombres()+" "+p.apellidos()).trim());
   }
 
-  private record Cuenta(UUID personaId,String tipo,String usuario,boolean activa) {}
+  private record Cuenta(UUID personaId,String tipo,String usuario,boolean activa,Boolean solicitarAlta) {}
   private Cuenta cuenta(UUID id,String tipo) {
     Persona p=persona(id);
-    String usuario=p.documento();
-    if (usuario==null && "ESTUDIANTE".equals(tipo)) {
-      if (p.nacimiento()==null) throw new IllegalStateException("Estudiante sin nacimiento para acceso provisional");
-      usuario=normalizar(p.nombres().split(" ")[0])+normalizar(p.apellidos().split(" ")[0])+
-        String.format("%02d",p.nacimiento().getDayOfMonth());
-    }
-    if (usuario==null) throw new IllegalStateException("Documento requerido para la cuenta "+tipo);
+    boolean docente="DOCENTE".equals(tipo);
+    String usuario=docente?p.documento():p.dni();
+    if (docente && usuario==null) throw new IllegalStateException("Documento requerido para la cuenta docente");
     boolean activa="DOCENTE".equals(tipo)
       ?db.queryForObject("SELECT EXISTS(SELECT 1 FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE' AND periodo @> now())",Boolean.class,id)
       :db.queryForObject("SELECT EXISTS(SELECT 1 FROM mat_matriculas WHERE persona_id=? AND estado IN ('VIGENTE','FINALIZADA') AND NOT origen_siagie_2026)",Boolean.class,id);
-    return new Cuenta(id,tipo,usuario,activa);
-  }
-  private static String normalizar(String palabra) {
-    return Normalizer.normalize(palabra,Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase()
-      .replaceAll("[^a-z0-9]","");
+    return new Cuenta(id,tipo,usuario,activa,null);
   }
   private Persona persona(UUID id) {
     var filas=db.query("""
-      SELECT p.id,p.nombres,p.apellidos,p.fecha_nacimiento,d.numero_normalizado
+      SELECT p.id,p.nombres,p.apellidos,d.numero_normalizado,
+        CASE WHEN d.tipo_codigo='DNI' AND d.pais_emisor='PE' THEN d.numero_normalizado END
       FROM per_personas p LEFT JOIN LATERAL (
-        SELECT numero_normalizado FROM per_documentos WHERE persona_id=p.id AND principal AND periodo @> now()
+        SELECT numero_normalizado,tipo_codigo,pais_emisor FROM per_documentos WHERE persona_id=p.id AND principal AND periodo @> now()
         ORDER BY vigente_desde DESC LIMIT 1) d ON true WHERE p.id=?
       """,(r,n)->new Persona(r.getObject(1,UUID.class),r.getString(2),r.getString(3),
-        r.getObject(4,LocalDate.class),r.getString(5)),id);
+        r.getString(4),r.getString(5)),id);
     if (filas.isEmpty()) throw new IllegalStateException("Persona ya no disponible en ERP");
     return filas.getFirst();
   }
@@ -284,7 +292,24 @@ public class IntegracionInstitucional {
     vencimiento=Instant.now().plusSeconds(Math.max(10,datos.path("expires_in").asLong(300)-30));
     return token;
   }
-  private void enviar(String destino,Object foto,UUID operacion) throws Exception {
+  com.fasterxml.jackson.databind.JsonNode registroFamiliar(String ruta,Object decision) {
+    try {
+      var solicitud=HttpRequest.newBuilder(URI.create(identidadUrl+"/api/identidad/integracion/v1/familiar"+ruta))
+        .timeout(Duration.ofSeconds(12)).header("Authorization","Bearer "+token());
+      if (decision==null) solicitud.GET();
+      else solicitud.header("Content-Type","application/json")
+        .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(decision)));
+      var respuesta=http.send(solicitud.build(),HttpResponse.BodyHandlers.ofString());
+      if (respuesta.statusCode()==200) return json.readTree(respuesta.body());
+      if (respuesta.statusCode()==404) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+    } catch (org.springframework.web.server.ResponseStatusException e) { throw e; }
+    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    catch (Exception e) { /* Solo se comunica la indisponibilidad, sin datos privados. */ }
+    throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+        "Identidad no confirmó la operación");
+  }
+
+  private com.fasterxml.jackson.databind.JsonNode enviar(String destino,Object foto,UUID operacion) throws Exception {
     var solicitud=HttpRequest.newBuilder(URI.create(destino)).timeout(Duration.ofSeconds(12))
       .header("Authorization","Bearer "+token()).header("Content-Type","application/json")
       .header("X-Operacion-Id",operacion.toString())
@@ -295,9 +320,12 @@ public class IntegracionInstitucional {
       throw new DestinoInvalido("Destino rechazó la proyección: HTTP "+respuesta.statusCode());
     if (respuesta.statusCode()<200 || respuesta.statusCode()>=300)
       throw new Exception("Destino temporalmente no disponible: HTTP "+respuesta.statusCode());
-    var confirmado=json.readTree(respuesta.body());
+    com.fasterxml.jackson.databind.JsonNode confirmado;
+    try { confirmado=json.readTree(respuesta.body()); }
+    catch (com.fasterxml.jackson.core.JsonProcessingException error) { throw new Exception("Respuesta de integración inválida"); }
     if (!confirmado.hasNonNull("estado") || !List.of("CONFIRMADA","CREADA","REUTILIZADA","SIN_CUENTA").contains(confirmado.get("estado").asText()))
       throw new Exception("Destino no confirmó la operación");
+    return confirmado;
   }
   private static String resumen(Exception error) {
     String texto=error.getMessage();

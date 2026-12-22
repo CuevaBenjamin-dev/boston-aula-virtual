@@ -20,6 +20,8 @@ public class OriginalesSiagie {
   }
 
   public void descartarEdicion(UUID id) {
-    almacen.descartarCarga(BUCKET,"siagie/ediciones/"+id+".pdf");
+    almacen.descartarCarga(BUCKET,claveEdicion(id));
   }
+
+  public static String claveEdicion(UUID id) { return "siagie/ediciones/"+id+".pdf"; }
 }

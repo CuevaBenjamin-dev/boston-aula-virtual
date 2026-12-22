@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { PortadaAcceso } from '../AccesoVisual'
+import './registro-familiar.scss'
+
+type Persona = { dni: string; nombre: string }
+type Recibo = { comprobante: string; anio: number; repetida: boolean; recordatorio: boolean; segundos: number }
+const vacia = (): Persona => ({ dni: '', nombre: '' })
+const claveComprobante = 'bbs-solicitud-familiar'
+const api = '/api/identidad/familiar'
+
+function DatosPersona({ titulo, datos, cambiar }: {
+  titulo: string; datos: Persona; cambiar: (datos: Persona) => void
+}) {
+  return <fieldset className="registro-campos"><legend>{titulo}</legend>
+    <label>DNI<input required pattern="[0-9]{8}" inputMode="numeric" maxLength={8}
+      value={datos.dni} onChange={e => cambiar({ ...datos, dni: e.target.value })}/></label>
+    <label>Nombres y apellidos completos<input required minLength={3} maxLength={200}
+      value={datos.nombre} onChange={e => cambiar({ ...datos, nombre: e.target.value })}/></label>
+  </fieldset>
+}
+
+function ResumenPersona({ titulo, persona }: { titulo: string; persona: Persona }) {
+  return <div className="registro-resumen-fila">
+    <dt>{titulo}</dt><dd><strong>{persona.nombre}</strong><small>DNI {persona.dni}</small></dd>
+  </div>
+}
+
+export default function RegistroFamiliar() {
+  const [anio, setAnio] = useState<number | null>(null)
+  const [apoderado, setApoderado] = useState(vacia)
+  const [estudiantes, setEstudiantes] = useState([{ id: 0, datos: vacia() }])
+  const [proximoId, setProximoId] = useState(1)
+  const [resumen, setResumen] = useState(false)
+  const [clave, setClave] = useState('')
+  const [confirmacion, setConfirmacion] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [error, setError] = useState('')
+  const [recibo, setRecibo] = useState<Recibo | null>(null)
+  const titulo = useRef<HTMLHeadingElement>(null)
+  const primerPaso = useRef(true)
+  const paso = recibo ? 3 : anio === null ? 0 : resumen ? 2 : 1
+  useEffect(() => {
+    if (primerPaso.current) { primerPaso.current = false; return }
+    titulo.current?.focus()
+  }, [paso])
+  const token = recibo?.comprobante
+  useEffect(() => {
+    if (!token) return
+    let activo = true
+    const consultar = async () => {
+      try {
+        const r = await fetch(api + '/seguimiento', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ comprobante: token }),
+        })
+        if (r.ok) {
+          const actual: Recibo = await r.json()
+          if (activo) setRecibo(previo => ({ ...actual, repetida: previo?.repetida ?? false }))
+        }
+      } catch { /* La recepción confirmada permanece visible. */ }
+    }
+    const reloj = window.setInterval(() => void consultar(), 15000)
+    return () => { activo = false; window.clearInterval(reloj) }
+  }, [token])
+
+  function revisar(e: FormEvent) {
+    e.preventDefault()
+    const dnis = estudiantes.map(e => e.datos.dni)
+    if (new Set(dnis).size !== dnis.length || dnis.includes(apoderado.dni)) {
+      setError('Cada estudiante debe tener un DNI distinto al de los demás y al del apoderado.')
+      return
+    }
+    setError('')
+    setResumen(true)
+  }
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault()
+    if (enviando) return
+    if (clave !== confirmacion) { setError('Las contraseñas deben coincidir.'); return }
+    setError('')
+    setEnviando(true)
+    try {
+      const r = await fetch(api + '/solicitudes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ anio, apoderado, estudiantes: estudiantes.map(e => e.datos), clave,
+          comprobante: sessionStorage.getItem(claveComprobante) }),
+      })
+      if (!r.ok) throw new Error(r.status === 429 ? 'Hay demasiados envíos. Intenta nuevamente en un minuto.'
+        : r.status === 400 ? 'Revisa los DNI y escribe los nombres y apellidos completos.' : 'No se pudo enviar. Intenta nuevamente.')
+      const recibido: Recibo = await r.json()
+      sessionStorage.setItem(claveComprobante, recibido.comprobante)
+      setRecibo(recibido)
+      setClave(''); setConfirmacion('')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'No se pudo enviar.')
+    } finally { setEnviando(false) }
+  }
+
+  const avisoError = error && <p className="registro-aviso registro-error" role="alert">{error}</p>
+
+  return <main className="auth-page registro-familiar">
+    <PortadaAcceso registro/>
+    <section className="auth-entry" aria-labelledby="registro-titulo">
+      <div className="auth-entry-inner">
+        <Link className="registro-volver" to="/"><span aria-hidden="true">←</span> Volver al inicio de sesión</Link>
+        <p className="auth-step">Registro familiar</p>
+        <h1 id="registro-titulo" ref={titulo} tabIndex={-1}>{recibo
+          ? (recibo.repetida ? 'Solicitud ya enviada' : 'Solicitud recibida')
+          : ['Registrar estudiante', 'Datos de la familia', 'Revisa tu solicitud'][paso]}<span>.</span></h1>
+        {!recibo && <ol className="registro-pasos" aria-label="Progreso del registro">
+          {['Año', 'Datos', 'Revisión'].map((nombre, i) => <li key={nombre}
+            aria-current={paso === i ? 'step' : undefined} data-completo={i < paso}>{nombre}</li>)}
+        </ol>}
+        {recibo ? <>
+          <p>El colegio verificará los datos antes de habilitar el acceso que corresponda.</p>
+          {recibo.anio === 2026 && (recibo.recordatorio
+            ? <div className="registro-aviso registro-espera" role="status">
+              <strong>Recordatorio de atención</strong>
+              <p>Transcurrió el plazo inicial. La espera adicional estimada es de unos 3 minutos.</p>
+            </div>
+            : <div className="registro-aviso registro-tiempo">
+              <div><strong>Tiempo restante aproximado</strong><small>Plazo inicial de hasta 10 minutos</small></div>
+              <b>{Math.ceil(recibo.segundos / 60)} min</b>
+              <progress aria-label="Tiempo de espera restante" value={Math.min(600, recibo.segundos)} max={600}/>
+            </div>)}
+          <p className="auth-entry-note">Cuando el colegio confirme el acceso, inicia sesión con el DNI del estudiante.</p>
+        </> : anio === null ? <>
+          <p>Selecciona el año del acceso que necesitas.</p>
+          <div className="registro-familiar-opciones">
+            <button type="button" onClick={() => setAnio(2026)}><strong>Estudiantes 2026</strong>
+              <span>Acceso a libretas y documentos de 2026, incluso si el estudiante continúa en 2027.</span>
+              <small>Plazo de atención de hasta 10 minutos</small><b aria-hidden="true">→</b></button>
+            <button type="button" onClick={() => setAnio(2027)}><strong>Estudiantes 2027</strong>
+              <span>Consulta de acceso. El acceso ordinario se entrega durante la matrícula en el colegio.</span>
+              <b aria-hidden="true">→</b></button>
+          </div>
+          <p className="auth-entry-note">El registro es una solicitud de acceso. La matrícula se realiza en el colegio.</p>
+        </> : !resumen ? <form className="registro-formulario" onSubmit={revisar}>
+          <div className="registro-contexto"><strong>Estudiantes {anio}</strong>
+            <button className="registro-enlace" type="button" onClick={() => setAnio(null)}>Cambiar año</button></div>
+          <DatosPersona titulo="Apoderado" datos={apoderado} cambiar={setApoderado}/>
+          {estudiantes.map((estudiante, i) => <div className="registro-estudiante" key={estudiante.id}>
+            <DatosPersona titulo={`Estudiante ${i + 1}`} datos={estudiante.datos} cambiar={datos =>
+              setEstudiantes(filas => filas.map(f => f.id === estudiante.id ? { ...f, datos } : f))}/>
+            {estudiantes.length > 1 && <button className="registro-enlace registro-quitar" type="button"
+              aria-label={`Quitar estudiante ${i + 1}`} onClick={() => setEstudiantes(filas => filas.filter(f => f.id !== estudiante.id))}>
+              Quitar</button>}
+          </div>)}
+          {estudiantes.length < 6 && <button className="registro-secundario" type="button" onClick={() => {
+            setEstudiantes(filas => [...filas, { id: proximoId, datos: vacia() }]); setProximoId(id => id + 1)
+          }}><span aria-hidden="true">+</span> Agregar estudiante</button>}
+          {avisoError}
+          <button className="auth-submit" type="submit"><span>Revisar datos</span><span aria-hidden="true">→</span></button>
+        </form> : <form className="registro-formulario" onSubmit={enviar}>
+          <div className="registro-contexto"><strong>Estudiantes {anio}</strong>
+            <button className="registro-enlace" type="button" disabled={enviando} onClick={() => {
+              setResumen(false); setClave(''); setConfirmacion(''); setError('')
+            }}>Editar datos</button></div>
+          <dl className="registro-resumen">
+            <ResumenPersona titulo="Apoderado" persona={apoderado}/>
+            {estudiantes.map(({ id, datos }, i) => <ResumenPersona key={id} titulo={`Estudiante ${i + 1}`} persona={datos}/>)}
+          </dl>
+          <fieldset className="registro-campos registro-claves"><legend>Contraseña de acceso</legend>
+            <p>Los estudiantes habilitados usarán inicialmente la misma contraseña. Cada uno podrá cambiarla en Mi cuenta.</p>
+            <label>Crear contraseña <small>Mínimo 5 caracteres</small><input type="password" required autoComplete="new-password"
+              minLength={5} maxLength={128} value={clave} onChange={e => setClave(e.target.value)}/></label>
+            <label>Confirmar contraseña<input type="password" required autoComplete="new-password"
+              minLength={5} maxLength={128} value={confirmacion} onChange={e => setConfirmacion(e.target.value)}/></label>
+          </fieldset>
+          {avisoError}
+          <button className="auth-submit" type="submit" disabled={enviando}><span>{enviando ? 'Enviando…' : 'Enviar solicitud'}</span><span aria-hidden="true">→</span></button>
+        </form>}
+      </div>
+      <div className="auth-entry-footer">AULA VIRTUAL BOSTON</div>
+    </section>
+  </main>
+}
