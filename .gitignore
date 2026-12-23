@@ -12,3 +12,5 @@ CREDENCIALES_ESTUDIANTILES_SIAGIE_2026.md
 tests/legacy/.cp05-backup/
 **/__pycache__/
 **/*.pyc
+
+/build/
