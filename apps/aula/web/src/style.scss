@@ -627,3 +627,112 @@
 .busqueda-sugerencias-lista{position:absolute;z-index:30;display:grid;top:calc(100% + 4px);left:0;right:0;max-height:240px;overflow:auto;border:1px solid #b8cee0;background:#fff;box-shadow:0 10px 24px #102e4b24}
 .busqueda-sugerencias-lista>button{padding:10px 12px;border:0;border-bottom:1px solid #e0eaf1;background:#fff;color:#102e4b;text-align:left;font:inherit;cursor:pointer}
 .busqueda-sugerencias-lista>button:hover,.busqueda-sugerencias-lista>button:focus-visible{background:#eaf4f8;outline:2px solid #235b88;outline-offset:-2px}
+/* Mis documentos — identidad visual BBS */
+
+.documento-tarjeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  background: #fff;
+  border: 1px solid #bcc9d8;
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+.documento-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.documento-icono {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  background: #e9f0f4;
+  color: #6684a4;
+}
+
+.documento-icono svg {
+  width: 17px;
+  height: 17px;
+}
+
+.documento-info h2 {
+  margin: 0 0 6px;
+  font: 700 16px/1.3 Arial, Helvetica, sans-serif;
+  letter-spacing: 0;
+  color: #0c2542;
+}
+
+.documento-info div > span {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #65758b;
+}
+
+.documento-acciones {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.documento-acciones .button {
+  border-radius: 2px;
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 12px;
+  gap: 8px;
+  box-shadow: none;
+}
+
+.documento-acciones .button.secondary {
+  background: #fff;
+  border-color: #bcc9d8;
+  color: #0c2542;
+}
+
+.documento-acciones .button.secondary:hover {
+  background: #e9f0f4;
+}
+
+.documento-acciones .button.primary {
+  background: #0c2542;
+  color: #fff;
+}
+
+.documento-acciones .button.primary:hover {
+  background: #174f8b;
+}
+
+.documento-acciones svg {
+  width: 14px;
+  height: 14px;
+}
+
+.documento-acciones .button:focus-visible {
+  outline: 2px solid #174f8b;
+  outline-offset: 3px;
+}
+
+@media (max-width: 620px) {
+  .documento-tarjeta {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .documento-acciones .button {
+    flex: 1;
+    min-height: 44px;
+  }
+}
