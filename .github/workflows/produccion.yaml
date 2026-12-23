@@ -1,5 +1,7 @@
 name: Desplegar Sistema BBS en producción
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       componente:
@@ -22,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   packages: write
 concurrency:
   group: sistema-bbs-produccion
@@ -34,6 +37,28 @@ jobs:
     environment: bbs-produccion
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detectar componentes pendientes
+        id: cambios
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMPONENTE: ${{ inputs.componente }}
+        run: |
+          set -euo pipefail
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            echo "componentes=$COMPONENTE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/produccion.yaml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          base=${base:-4534cca42b34369cf3de8bce1c10eb4c627e63eb}
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+          cambios=$(git diff --name-only "$base" "$GITHUB_SHA")
+          componentes=()
+          for par in 'identidad:services/identidad/' 'api-erp:apps/erp/api/' 'api-aula:apps/aula/api/' 'erp-web:apps/erp/web/' 'frontend:apps/aula/web/'; do
+            if grep -q "^${par#*:}" <<< "$cambios"; then componentes+=("${par%%:*}"); fi
+          done
+          echo "componentes=${componentes[*]}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -42,9 +67,9 @@ jobs:
         with:
           node-version: '24'
       - name: Verificar y publicar imágenes
-        if: ${{ !inputs.solo_verificar }}
+        if: ${{ !inputs.solo_verificar && steps.cambios.outputs.componentes != '' }}
         env:
-          COMPONENTE: ${{ inputs.componente }}
+          COMPONENTE: ${{ steps.cambios.outputs.componentes }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -52,7 +77,7 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           : > "$RUNNER_TEMP/imagenes-bbs"
           for candidato in identidad api-erp api-aula erp-web frontend; do
-            [[ $COMPONENTE == todos || $COMPONENTE == "$candidato" ]] || continue
+            [[ $COMPONENTE == todos || " $COMPONENTE " == *" $candidato "* ]] || continue
             case "$candidato" in
               identidad) ruta=services/identidad; mvn -B -ntp -f "$ruta/pom.xml" test ;;
               api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" -Dtest=ArquitecturaModularTest,AsistenciaMigracionTest,SolicitudesAccesoControllerTest test ;;
@@ -70,12 +95,12 @@ jobs:
           done
           test -s "$RUNNER_TEMP/imagenes-bbs"
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.solo_verificar }}
+        if: ${{ !inputs.solo_verificar && steps.cambios.outputs.componentes != '' }}
         with:
           name: imagenes-bbs-${{ github.sha }}
           path: ${{ runner.temp }}/imagenes-bbs
       - name: Aplicar los digests autorizados en el VPS
-        if: ${{ inputs.solo_verificar || !inputs.solo_imagenes }}
+        if: ${{ inputs.solo_verificar || (!inputs.solo_imagenes && steps.cambios.outputs.componentes != '') }}
         env:
           SSH_KEY: ${{ secrets.BBS_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.BBS_SSH_KNOWN_HOSTS }}
