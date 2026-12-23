@@ -736,3 +736,33 @@
     min-height: 44px;
   }
 }
+/* Portada de acceso al Aula Virtual */
+.auth-entry .auth-registrar > span:first-child {
+  color: #fff;
+}
+
+.auth-entry #auth-title {
+  margin-bottom: 32px;
+}
+
+@keyframes bbs-entrada-suave {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-page .auth-entry-inner {
+  animation: bbs-entrada-suave 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-page .auth-entry-inner {
+    animation: none;
+  }
+}
