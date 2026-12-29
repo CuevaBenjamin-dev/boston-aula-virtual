@@ -80,7 +80,7 @@ jobs:
             [[ $COMPONENTE == todos || " $COMPONENTE " == *" $candidato "* ]] || continue
             case "$candidato" in
               identidad) ruta=services/identidad; mvn -B -ntp -f "$ruta/pom.xml" test ;;
-              api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" -Dtest=ArquitecturaModularTest,AsistenciaMigracionTest,SolicitudesAccesoControllerTest test ;;
+              api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" '-Dtest=ArquitecturaModularTest,AsistenciaMigracionTest,SolicitudesAccesoControllerTest,IncorporacionSiagieTest#certificadosCombinanBusquedaDeEstudiantesConGradoYSeccion+certificadosImportanEmitenPublicanYRestringenLectura+consultaSoloUltimaEdicionPropiaPublicadaInclusoSinMatricula' test ;;
               api-aula) ruta=apps/aula/api; mvn -B -ntp -f "$ruta/pom.xml" test ;;
               erp-web) ruta=apps/erp/web; npm ci --prefix "$ruta"; npm run build --prefix "$ruta" ;;
               frontend) ruta=apps/aula/web; npm ci --prefix "$ruta"; npm run test --prefix "$ruta"; npm run build --prefix "$ruta" ;;
@@ -100,7 +100,7 @@ jobs:
           name: imagenes-bbs-${{ github.sha }}
           path: ${{ runner.temp }}/imagenes-bbs
       - name: Aplicar los digests autorizados en el VPS
-        if: ${{ inputs.solo_verificar || (!inputs.solo_imagenes && steps.cambios.outputs.componentes != '') }}
+        if: ${{ inputs.solo_verificar || (!inputs.solo_imagenes && steps.cambios.outputs.componentes != '' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[bbs-imagenes]'))) }}
         env:
           SSH_KEY: ${{ secrets.BBS_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.BBS_SSH_KNOWN_HOSTS }}

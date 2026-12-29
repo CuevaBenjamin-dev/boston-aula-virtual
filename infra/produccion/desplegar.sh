@@ -28,7 +28,9 @@ huella() {
   "${compose[@]}" --env-file version.env exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U boston -d "$1" \
     -c 'SELECT installed_rank,version,script,checksum,success FROM flyway_schema_history ORDER BY installed_rank'
 }
-while IFS=' ' read -r servicio digest extra; do
+# Aísla el manifiesto de los comandos Docker y Compose que también pueden leer stdin.
+exec 3<&0
+while IFS=' ' read -r servicio digest extra <&3; do
   case "$servicio" in identidad|api-erp|api-aula|frontend|erp-web) ;; *) exit 1;; esac
   [[ ! -v "vistos[$servicio]" && $digest =~ ^sha256:[0-9a-f]{64}$ && -z $extra ]] || exit 1
   vistos[$servicio]=1
@@ -63,8 +65,10 @@ PY
       printf '\n'
     fi
   fi
-done
+done </dev/null
+exec 3<&-
 (( ${#elegidos[@]} ))
+printf 'Componentes del manifiesto: %s\n' "${elegidos[*]}"
 "${compose[@]}" --env-file "$trabajo/propuesta.env" config --quiet
 if [[ $migracion == yes ]]; then
   [[ $permitir_migraciones == yes ]] || { echo 'Autoriza las migraciones para continuar.'; exit 1; }
