@@ -156,10 +156,11 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
 
   useEffect(() => {
     setCandidatos([])
-    if (!editando || !periodo || busqueda.trim().length < 2 || matricula) return
+    const texto = busqueda.replace(/[,，]/g, ' ').trim()
+    if (!editando || !periodo || texto.length < 2 || matricula) return
     let actual = true
     const timer = window.setTimeout(() => {
-      void erp<Matricula[]>(recurso + '/matriculas?anio=' + periodo + '&buscar=' + encodeURIComponent(busqueda.trim()), sesion)
+      void erp<Matricula[]>(recurso + '/matriculas?anio=' + periodo + '&buscar=' + encodeURIComponent(texto), sesion)
         .then(lista => { if (actual) { setCandidatos(lista); setBusquedaLista(true) } })
         .catch(e => { if (actual) { setBusquedaLista(true); setFallos([detalleError(e)]) } })
     }, 220)
@@ -446,18 +447,21 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
           <a className="per-secundario" href={plantillaExcel} download="plantilla-certificados-talleres.xlsx">Descargar plantilla Excel</a>
         </div>
       </form>}
-      {modalidad === 'excel' && entrada.length > 0 && <section className="cert-espacio" aria-label="Revisión de Excel">
+      {modalidad === 'excel' && entrada.length > 0 && <section className="cert-espacio cert-revision-excel" aria-label="Revisión de Excel">
         <Tabla titulo="Revisión de Excel" columnas={['Estudiante', 'Taller', 'Fila', 'Revisión', 'Acciones']}>
           {entrada.map(p => <tr key={p.id}>
             <td><strong>{p.nombre || '—'}</strong>{p.matricula && <small className="per-texto">{ambito(p.matricula)}</small>}</td>
             <td>{p.tallerTexto || '—'}</td><td>{p.origen}</td><td>{p.error ?? 'Lista'}</td>
-            <td><div className="cert-acciones cert-acciones-fila">
+            <td><div className="cert-acciones cert-acciones-consulta">
               <button type="button" disabled={enCurso} onClick={() => {
                 setEditando(p.id); setBusquedaLista(false); setBusqueda(p.nombre); setMatricula(p.matricula)
                 setTaller(p.taller?.id ?? ''); setModalidad('individual')
                 requestAnimationFrame(() => buscador.current?.focus())
-              }}>Corregir</button>
-              <button type="button" disabled={enCurso} onClick={() => setEntrada(actual => actual.filter(f => f.id !== p.id))}>Quitar</button>
+              }}><IconoInstitucional nombre="editar" />Corregir</button>
+              <button type="button" className="cert-accion-eliminar" disabled={enCurso}
+                onClick={() => setEntrada(actual => actual.filter(f => f.id !== p.id))}>
+                <IconoInstitucional nombre="papelera" />Quitar
+              </button>
             </div></td>
           </tr>)}
         </Tabla>

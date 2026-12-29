@@ -144,7 +144,7 @@ public class CertificadosTaller {
     for (var m:db.query(MATRICULAS,MATRICULA,anio)) {
       for (var n:clavesNombre(m.nombres(),m.apellidos())) matriculas.computeIfAbsent(n,k->new ArrayList<>()).add(m);
     }
-    var conocidos=filas.stream().anyMatch(f->f.error()==null && !matriculas.containsKey(ImportacionTalleres.clave(f.nombre())))
+    var conocidos=filas.stream().anyMatch(f->f.error()==null && !matriculas.containsKey(ImportacionTalleres.claveNombre(f.nombre())))
         ? nombresDeEstudiantes() : java.util.Set.<String>of();
     var talleresRegistrados=new HashSet<>(db.queryForList("SELECT nombre FROM doc_talleres",String.class)
         .stream().map(ImportacionTalleres::clave).toList());
@@ -155,7 +155,7 @@ public class CertificadosTaller {
     var vistos=new HashSet<Clave>();
     var resultado=new ArrayList<RevisionFila>();
     for (var fila:filas) {
-      String nombre=ImportacionTalleres.clave(fila.nombre());
+      String nombre=ImportacionTalleres.claveNombre(fila.nombre());
       var candidatos=matriculas.getOrDefault(nombre,List.of());
       var matricula=candidatos.size()==1?candidatos.getFirst():null;
       for (String nombreTaller:fila.talleres().isEmpty()?List.of(""):fila.talleres()) {
@@ -192,7 +192,8 @@ public class CertificadosTaller {
   }
 
   private static java.util.Set<String> clavesNombre(String nombres,String apellidos) {
-    return new HashSet<>(List.of(ImportacionTalleres.clave(nombres+" "+apellidos),ImportacionTalleres.clave(apellidos+" "+nombres)));
+    return new HashSet<>(List.of(ImportacionTalleres.claveNombre(nombres+" "+apellidos),
+        ImportacionTalleres.claveNombre(apellidos+" "+nombres),ImportacionTalleres.claveNombre(apellidos+","+nombres)));
   }
 
   public List<Seccion> secciones(int anio) {

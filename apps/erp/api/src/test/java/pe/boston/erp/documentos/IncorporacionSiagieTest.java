@@ -178,6 +178,55 @@ class IncorporacionSiagieTest {
         .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
   }
 
+  @Test void certificadosReconocenNombresCompletosDeMatriculasHistoricasSiagie() throws Exception {
+    String ruta="/api/erp/v1/documentos/certificados-talleres/importar";
+    var coordinacion=authentication(actor(ACTOR,"COORDINACION"));
+    configurar(true);
+    UUID lote=lote(ACTOR,2);
+    diagnostico(lote,1,"90061041","Pérez de la Peña, Álvaro José","641","K9",null);
+    diagnostico(lote,2,"90061042","Pérez de la Peña, Álvaro José","642","K8",null);
+    assertEquals("INCORPORADO",servicio.confirmar(ACTOR,lote,1,false).getFirst().estado());
+    UUID matricula=db.queryForObject("""
+        SELECT matricula_id FROM doc_siagie_incorporaciones WHERE lote_id=? AND posicion=1
+        """,UUID.class,lote);
+    assertEquals("FINALIZADA",db.queryForObject(
+        "SELECT estado FROM mat_matriculas WHERE id=? AND origen_siagie_2026",String.class,matricula));
+    assertEquals(matricula,certificados.buscar(2026,"Álvaro Pérez",null).getFirst().id());
+
+    var archivo=new org.springframework.mock.web.MockMultipartFile("archivo","sintetico.xlsx",null,excelTalleres(
+        List.of("ÁLVARO JOSÉ PÉREZ DE LA PEÑA","Ajedrez, Francés"),
+        List.of("PÉREZ DE LA PEÑA, ÁLVARO JOSÉ","Robótica"),
+        List.of("PÉREZ DE LA PEÑA ÁLVARO JOSÉ","Ajedrez"),
+        List.of("Pérez de la Peña, Álvaro José","Francés"),
+        List.of(" perez\u00a0de   la peña \u202f,\u2003alvaro jose ","Robótica"),
+        List.of("Pérez de la Peña, Álvaro","Ajedrez"),
+        List.of("Pérez, de la Peña Álvaro José","Ajedrez"),
+        List.of("Pérez de la Peña,, Álvaro José","Ajedrez")));
+    mvc.perform(multipart(ruta).file(archivo).param("anio","2026").with(coordinacion).with(csrf()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(9))
+        .andExpect(jsonPath("$[0].error").doesNotExist()).andExpect(jsonPath("$[1].error").doesNotExist())
+        .andExpect(jsonPath("$[2].error").doesNotExist())
+        .andExpect(jsonPath("$[2].candidatos[0].id").value(matricula.toString()))
+        .andExpect(jsonPath("$[2].nivel").value("PRIMARIA")).andExpect(jsonPath("$[2].grado").value(3))
+        .andExpect(jsonPath("$[2].seccion").value("K9"))
+        .andExpect(jsonPath("$[3].error").value("Esta inscripción se repite en el Excel."))
+        .andExpect(jsonPath("$[4].error").value("Esta inscripción se repite en el Excel."))
+        .andExpect(jsonPath("$[5].error").value("Esta inscripción se repite en el Excel."))
+        .andExpect(jsonPath("$[6].error").value("Estudiante no encontrado."))
+        .andExpect(jsonPath("$[7].error").value("Estudiante no encontrado."))
+        .andExpect(jsonPath("$[8].error").value("Estudiante no encontrado."));
+    mvc.perform(multipart(ruta).file(archivo).param("anio","2027").with(coordinacion).with(csrf()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[2].candidatos").isEmpty())
+        .andExpect(jsonPath("$[2].error").value("El estudiante no tiene una matrícula elegible en el periodo seleccionado."));
+
+    assertEquals("INCORPORADO",servicio.confirmar(ACTOR,lote,2,false).getFirst().estado());
+    var resultado=certificados.revisar(2026,new java.io.ByteArrayInputStream(excelTalleres(
+        List.of("Pérez de la Peña, Álvaro José","Ajedrez")))).getFirst();
+    assertEquals(2,resultado.candidatos().size());
+    assertNull(resultado.grado());
+    assertTrue(resultado.error().startsWith("Coincidencia ambigua"));
+  }
+
   @Test void certificadosImportanEmitenPublicanYRestringenLectura() throws Exception {
     final String ruta="/api/erp/v1/documentos/certificados-talleres";
     final String propios=PROPIOS+"/certificados";

@@ -105,3 +105,15 @@ En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional.
 La aprobación definitiva del propietario sustituye la revisión pendiente del piloto. La verificación productiva se registra por separado con el inventario vivo, la versión aplicada y la configuración privada. [Registro de publicación](MEMORIA_TECNICA_SIAGIE.md#aprobación-definitiva-y-registro-de-la-publicación).
 
 El esquema productivo V20 superó el ensayo aislado a V23 y se confirmó la instalación de las herramientas corregidas. La activación sigue pendiente de verificar el inventario vivo y el respaldo previo.
+
+### Corrección del Excel de certificados en producción
+
+El propietario confirmó que el módulo ya está activo en producción. La corrección se limita al reconocimiento exacto de nombres y a la presentación de Corregir y Quitar. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#corrección-de-nombres-siagie-en-el-excel).
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | Tres formas de nombre completo y controles compactos en la revisión. |
+| Análisis funcional | Completada | SIAGIE estructura apellidos y nombres. Se conserva la corrección manual ante ambigüedad. |
+| Arquitectura | Completada | ERP API y ERP Web, con el contrato de importación y el esquema existentes. |
+| Implementación | Completada | Normalización exacta, claves estructuradas y estilos institucionales reutilizados. |
+| Verificación y pruebas | En progreso | Validación focalizada y despliegue selectivo del hotfix. |

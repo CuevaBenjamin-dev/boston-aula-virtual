@@ -23,7 +23,12 @@ public final class ImportacionTalleres {
 
   public static String clave(String texto) {
     return Normalizer.normalize(texto == null ? "" : texto,Normalizer.Form.NFD)
-        .replaceAll("\\p{M}+","").replaceAll("[\\s\\p{Z}]+"," ").strip().toLowerCase(Locale.ROOT);
+        .replaceAll("\\p{M}+","").replaceAll("(?U)\\s+"," ").strip().toLowerCase(Locale.ROOT);
+  }
+
+  public static String claveNombre(String texto) {
+    // Una coma expresa el límite entre apellidos y nombres en la fuente SIAGIE.
+    return clave(texto).replace('，',',').replaceAll(" *, *",",");
   }
 
   public static List<Fila> leer(InputStream archivo) {

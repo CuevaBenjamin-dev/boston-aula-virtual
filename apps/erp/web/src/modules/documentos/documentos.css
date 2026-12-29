@@ -278,7 +278,7 @@
 .cert-scroll .cert-tabla tbody tr { cursor: auto; }
 .cert-tabla-amplia :is(th, td):nth-child(-n + 2) { min-width: 112px; }
 .cert-tabla-amplia :is(th, td):last-child { min-width: 288px; }
-.cert-scroll .cert-tabla-amplia td { padding-block: 5px; }
+.cert-scroll .cert-tabla-amplia td, .cert-revision-excel .cert-scroll td { padding-block: 5px; }
 .cert-tabla .per-chip { display: inline-block; }
 .cert-tabla small { display: block; white-space: normal; }
 .cert-tabla .boton-principal { padding: 9px 12px; font-size: 12px; }
