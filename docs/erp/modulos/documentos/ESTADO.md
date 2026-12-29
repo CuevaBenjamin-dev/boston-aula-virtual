@@ -116,4 +116,14 @@ El propietario confirmó que el módulo ya está activo en producción. La corre
 | Análisis funcional | Completada | SIAGIE estructura apellidos y nombres. Se conserva la corrección manual ante ambigüedad. |
 | Arquitectura | Completada | ERP API y ERP Web, con el contrato de importación y el esquema existentes. |
 | Implementación | Completada | Normalización exacta, claves estructuradas y estilos institucionales reutilizados. |
-| Verificación y pruebas | En progreso | Compilación, 46 pruebas focalizadas y Chrome en piloto aprobados. ERP API y ERP Web activos. Revisión con matrícula real aprobada en producción. Pendiente la activación de la plantilla oficial 2026. |
+| Verificación y pruebas | En progreso | Compilación, 46 pruebas focalizadas y Chrome en piloto aprobados. ERP API y ERP Web activos. Revisión con matrícula real aprobada en producción. Plantilla oficial 2026 activada y verificada en el despliegue siguiente. |
+
+### Equivalencia de Dirección y Coordinación y plantilla oficial 2026
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | El propietario autorizó permisos operativos iguales y la activación privada de la plantilla oficial. |
+| Análisis funcional | Completada | Se conserva el rol registrado, la autoría y el área exclusiva de ADMINISTRADOR. |
+| Arquitectura | Completada | Política de acceso compartida en ERP API y ERP Web. Registro privado de Certificados con geometría 2 en el esquema existente. |
+| Implementación | Completada | Commit `4dd4a58`, ERP API y ERP Web saludables en producción. Plantilla, firma y sello reales activos para 2026. [Despliegue 52619102226](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52619102226). |
+| Verificación y pruebas | Completada | 32 pruebas API, 14 web y compilación aprobadas. Chrome y consultas autenticadas con Coordinación en producción. Dirección se verificó con sesiones sintéticas. La activación se comprobó sin emitir certificados reales. [Evidencia técnica](MEMORIA_TECNICA_SIAGIE.md#evidencia-del-despliegue). |
