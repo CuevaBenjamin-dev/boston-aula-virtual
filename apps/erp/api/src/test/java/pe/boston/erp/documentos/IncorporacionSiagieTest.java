@@ -38,6 +38,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import pe.boston.erp.asistencia.AsistenciaService;
 import pe.boston.erp.documentos.application.IncorporacionSiagie;
+import pe.boston.erp.documentos.application.CertificadosTaller;
+import pe.boston.erp.documentos.domain.CertificadoTallerPdf;
+import pe.boston.erp.documentos.infrastructure.AlmacenDocumentosPrivados;
 import pe.boston.erp.documentos.infrastructure.OriginalesSiagie;
 import pe.boston.erp.plataforma.IntegracionInstitucional;
 import tools.jackson.databind.ObjectMapper;
@@ -95,6 +98,8 @@ class IncorporacionSiagieTest {
   @Autowired ClientRegistrationRepository registros;
   @Autowired OAuth2AuthorizedClientService clientes;
   @MockitoBean OriginalesSiagie originales;
+  @MockitoBean AlmacenDocumentosPrivados almacenCertificados;
+  @Autowired CertificadosTaller certificados;
 
   @Test void administracionErpSeLimitaAlRolAdministrador() throws Exception {
     String ruta="/api/erp/v1/administracion/cuentas";
@@ -140,6 +145,298 @@ class IncorporacionSiagieTest {
       .andExpect(header().string("Cache-Control","no-store")).andExpect(content().bytes(pdf));
     org.mockito.Mockito.verify(originales).leer(OriginalesSiagie.claveEdicion(vigente),pdf.length);
     org.mockito.Mockito.verifyNoMoreInteractions(originales);
+  }
+
+
+  @Test void certificadosCombinanBusquedaDeEstudiantesConGradoYSeccion() throws Exception {
+    String ruta="/api/erp/v1/documentos/certificados-talleres/matriculas";
+    var coordinacion=authentication(actor(ACTOR,"COORDINACION"));
+    db.update("INSERT INTO ofe_anios(anio,actor_sub) VALUES(2028,?) ON CONFLICT DO NOTHING",ACTOR);
+    for (int i=1;i<=3;i++) {
+      UUID persona=UUID.randomUUID(), seccion=UUID.randomUUID();
+      estudianteSinMatricula(persona,"0000982"+i);
+      db.update("UPDATE per_personas SET nombres='Ángela',apellidos='Prueba Combinada' WHERE id=?",persona);
+      db.update("INSERT INTO ofe_secciones(id,anio,nivel,grado,nombre) VALUES(?,2028,'PRIMARIA',?,?)",
+          seccion,i==3?4:3,i==2?"B":"A");
+      db.update("""
+          INSERT INTO mat_matriculas(id,persona_id,anio,seccion_id,estado,creado_por,confirmado_en)
+          VALUES(?,?,2028,?,'FINALIZADA','fixture',now())
+          """,UUID.randomUUID(),persona,seccion);
+    }
+    mvc.perform(get(ruta+"/aula").param("anio","2028").param("nivel","PRIMARIA").param("grado","3").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+    mvc.perform(get(ruta+"/aula").param("anio","2028").param("nivel","PRIMARIA").param("grado","3")
+        .param("buscar","angelA combinada").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+    mvc.perform(get(ruta+"/aula").param("anio","2028").param("nivel","PRIMARIA").param("grado","3")
+        .param("seccion","B").param("buscar","00009822").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].seccion").value("B"));
+    mvc.perform(get(ruta+"/aula").param("anio","2028").param("nivel","PRIMARIA").param("grado","3")
+        .param("seccion","B").param("buscar","00009821").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(get(ruta).param("anio","2028").param("nivel","SECUNDARIA").param("buscar","angela").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+  }
+
+  @Test void certificadosImportanEmitenPublicanYRestringenLectura() throws Exception {
+    final String ruta="/api/erp/v1/documentos/certificados-talleres";
+    final String propios=PROPIOS+"/certificados";
+    var coordinacion=authentication(actor(ACTOR,"COORDINACION"));
+    UUID estudiante=UUID.randomUUID(), otro=UUID.randomUUID(), seccion=UUID.randomUUID();
+    db.update("INSERT INTO ofe_anios(anio,actor_sub) VALUES(2026,?) ON CONFLICT DO NOTHING",ACTOR);
+    db.update("INSERT INTO ofe_secciones(id,anio,nivel,grado,nombre) VALUES(?,2026,'PRIMARIA',3,'C8')",seccion);
+    estudianteSinMatricula(estudiante,"00009201");
+    estudianteSinMatricula(otro,"00009202");
+    db.update("UPDATE per_personas SET nombres='Érica',apellidos='Modelo' WHERE id=?",estudiante);
+    UUID matricula=UUID.randomUUID();
+    db.update("""
+        INSERT INTO mat_matriculas(id,persona_id,anio,seccion_id,estado,creado_por,confirmado_en)
+        VALUES(?,?,2026,?,'FINALIZADA','fixture',now()),(?,?,2026,?,'FINALIZADA','fixture',now())
+        """,matricula,estudiante,seccion,UUID.randomUUID(),otro,seccion);
+    var catalogo=certificados.talleres(2026);
+    assertEquals(List.of("Ajedrez","Francés","Robótica"),catalogo.stream().map(CertificadosTaller.Taller::nombre).toList());
+    assertTrue(catalogo.stream().allMatch(t->t.niveles().equals(List.of("PRIMARIA","SECUNDARIA"))));
+    assertTrue(certificados.talleres(2027).isEmpty());
+    var ajedrez=catalogo.getFirst();
+    var frances=catalogo.get(1);
+    var exclusivo=UUID.randomUUID();
+    db.update("INSERT INTO doc_talleres(id,nombre,clave,creado_por) VALUES(?,'Prueba de ámbito','prueba ambito','fixture')",exclusivo);
+    db.update("INSERT INTO doc_talleres_ambitos(taller_id,anio,nivel) VALUES(?,2026,'SECUNDARIA')",exclusivo);
+    UUID sinMatricula=UUID.randomUUID();
+    estudianteSinMatricula(sinMatricula,"00009204");
+    db.update("UPDATE per_personas SET nombres='Sin',apellidos='Matrícula' WHERE id=?",sinMatricula);
+    mvc.perform(get(ruta+"/matriculas/aula").param("anio","2026").param("nivel","PRIMARIA")
+        .param("grado","3").param("seccion","C8").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+    mvc.perform(get(ruta+"/matriculas/aula").param("anio","2026").param("nivel","PRIMARIA")
+        .param("grado","3").param("seccion","C8")).andExpect(status().isUnauthorized());
+    mvc.perform(get(ruta+"/matriculas/aula").param("anio","2026").param("nivel","SECUNDARIA")
+        .param("grado","6").param("seccion","A").with(coordinacion)).andExpect(status().isBadRequest());
+    var cuenta=jwt().jwt(j->j.tokenValue("habilitada").claim("tipo","ESTUDIANTE")
+        .claim("referencia_erp",estudiante.toString()).claim("documentos_propios",true));
+    var ajena=jwt().jwt(j->j.tokenValue("habilitada").claim("tipo","ESTUDIANTE")
+        .claim("referencia_erp",otro.toString()).claim("documentos_propios",true));
+    var tallerArchivo=new org.springframework.mock.web.MockMultipartFile("archivo","talleres.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",excelTalleres(
+          List.of("  eRiCa   modelo ","Ajedrez, , Frances, AJEDREZ"),
+          List.of("Modelo Érica","AJEDREZ"),
+          List.of("Persona Sintética","Ajedrez"),
+          List.of("Érica Mod","Ajedrez"),
+          List.of("Sin Matricula","Ajedrez"),
+          List.of("Érica Modelo","Teatro"),
+          List.of("Érica Modelo","Prueba de ambito"),
+          List.of("Érica Modelo",""),
+          List.of("","Ajedrez"),
+          List.of("Érica Modelo","Robótica","Primaria")));
+    mvc.perform(multipart(ruta+"/importar").file(tallerArchivo).param("anio","2026").with(coordinacion).with(csrf()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(12))
+        .andExpect(jsonPath("$[0].candidatos[0].id").value(matricula.toString()))
+        .andExpect(jsonPath("$[0].nivel").value("PRIMARIA")).andExpect(jsonPath("$[0].grado").value(3))
+        .andExpect(jsonPath("$[0].seccion").value("C8"))
+        .andExpect(jsonPath("$[1].tallerId").value(frances.id().toString()))
+        .andExpect(jsonPath("$[2].error").value("Esta inscripción se repite en el Excel."))
+        .andExpect(jsonPath("$[3].error").value("Esta inscripción se repite en el Excel."))
+        .andExpect(jsonPath("$[4].error").doesNotExist())
+        .andExpect(jsonPath("$[5].error").value("Estudiante no encontrado."))
+        .andExpect(jsonPath("$[6].error").value("El estudiante no tiene una matrícula elegible en el periodo seleccionado."))
+        .andExpect(jsonPath("$[7].error").value("Taller inexistente."))
+        .andExpect(jsonPath("$[8].error").value("El taller no está autorizado para el nivel de la matrícula."))
+        .andExpect(jsonPath("$[9].error").value("Indica al menos un taller."))
+        .andExpect(jsonPath("$[10].error").value("Indica el nombre completo."))
+        .andExpect(jsonPath("$[11].error").value("La fila contiene datos fuera de las dos columnas permitidas."));
+    mvc.perform(multipart(ruta+"/importar").file(tallerArchivo).param("anio","2027").with(coordinacion).with(csrf()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].candidatos").isEmpty())
+        .andExpect(jsonPath("$[0].error").value("El estudiante no tiene una matrícula elegible en el periodo seleccionado."));
+    var antiguo=new org.springframework.mock.web.MockMultipartFile("archivo","antiguo.xlsx",null,
+        excelTalleresConCabecera(List.of("Nombre completo","Talleres","Nivel","Grado","Sección"),List.of("Érica Modelo","Ajedrez")));
+    mvc.perform(multipart(ruta+"/importar").file(antiguo).param("anio","2026").with(coordinacion).with(csrf()))
+        .andExpect(status().isBadRequest());
+    var activo=certificados.crear(2026,matricula,ajedrez.id(),ACTOR);
+    assertEquals("Ya existe un certificado para el estudiante, taller y periodo.",certificados.revisar(2026,
+        new java.io.ByteArrayInputStream(excelTalleres(List.of("Érica Modelo","Ajedrez")))).getFirst().error());
+    certificados.eliminar(activo,ACTOR);
+    UUID homonima=UUID.randomUUID();
+    estudianteSinMatricula(homonima,"00009203");
+    db.update("UPDATE per_personas SET nombres='ERICA',apellidos='MODELO' WHERE id=?",homonima);
+    db.update("""
+        INSERT INTO mat_matriculas(id,persona_id,anio,seccion_id,estado,creado_por,confirmado_en)
+        VALUES(?,?,2026,?,'FINALIZADA','fixture',now())
+        """,UUID.randomUUID(),homonima,seccion);
+    var ambiguo=certificados.revisar(2026,new java.io.ByteArrayInputStream(excelTalleres(
+        List.of("Érica Modelo","Ajedrez")))).getFirst();
+    assertEquals(2,ambiguo.candidatos().size());
+    assertTrue(ambiguo.error().startsWith("Coincidencia ambigua"));
+    assertEquals(0L,contar("SELECT count(*) FROM doc_certificados_taller WHERE retirado_en IS NULL"));
+
+    Map<String,byte[]> objetos=new ConcurrentHashMap<>();
+    org.mockito.Mockito.doAnswer(i->{objetos.put(i.getArgument(1),i.getArgument(3)); return null;})
+        .when(almacenCertificados).guardar(org.mockito.ArgumentMatchers.eq("bbs-talleres-privado"),
+          org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(byte[].class));
+    org.mockito.Mockito.when(almacenCertificados.leer(org.mockito.ArgumentMatchers.eq("bbs-talleres-privado"),
+        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i->objetos.get(i.getArgument(1)));
+    UUID plantilla=UUID.randomUUID();
+    byte[] modelo;
+    try (var pdf=new org.apache.pdfbox.pdmodel.PDDocument(); var salida=new java.io.ByteArrayOutputStream()) {
+      pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage(new org.apache.pdfbox.pdmodel.common.PDRectangle(1064.9f,765.4f)));
+      pdf.save(salida);
+      modelo=salida.toByteArray();
+    }
+    var imagen=new java.awt.image.BufferedImage(30,20,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+    imagen.setRGB(15,10,0xff0000ff);
+    var salida=new java.io.ByteArrayOutputStream();
+    javax.imageio.ImageIO.write(imagen,"png",salida);
+    byte[] firma=salida.toByteArray();
+    db.update("""
+        INSERT INTO doc_certificado_plantillas(id,anio,modelo_sha256,modelo_bytes,firma_sha256,firma_bytes,registrada_por)
+        VALUES(?,2026,?,?,?,?,'fixture')
+        """,plantilla,CertificadoTallerPdf.huella(modelo),modelo.length,CertificadoTallerPdf.huella(firma),firma.length);
+    objetos.put("modelos/"+plantilla+".pdf",modelo);
+    objetos.put("firmas/"+plantilla+".png",firma);
+    mvc.perform(multipart(ruta+"/plantilla").file("modelo",modelo).file("firma",firma).with(coordinacion).with(csrf()))
+        .andExpect(status().isForbidden());
+
+    var lote=Map.of("anio",2026,"inscripciones",List.of(Map.of("matricula",matricula,"taller",ajedrez.id()),
+        Map.of("matricula",matricula,"taller",ajedrez.id()),Map.of("matricula",matricula,"taller",frances.id())));
+    String cuerpo=mvc.perform(post(ruta+"/borradores").with(coordinacion).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(lote)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[1].error").isString())
+        .andExpect(jsonPath("$[2].id").isString()).andReturn().getResponse().getContentAsString();
+    UUID id=UUID.fromString(json.readTree(cuerpo).get(0).get("id").asText());
+    mvc.perform(get(propios).with(cuenta)).andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(get(ruta).param("anio","2026").with(cuenta)).andExpect(status().isForbidden());
+    mvc.perform(post(ruta+"/"+id+"/emitir").with(coordinacion).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"revision\":1}")).andExpect(status().isForbidden());
+
+    assertFalse(certificados.plantillaDisponible(2026));
+    mvc.perform(post(ruta+"/"+id+"/emitir").with(coordinacion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"revision\":1}")).andExpect(status().isConflict());
+    db.update("UPDATE doc_certificado_plantillas SET geometria=2 WHERE id=?",plantilla);
+    UUID edicion=certificados.emitir(id,1,ACTOR);
+    assertEquals(edicion,certificados.emitir(id,1,ACTOR));
+    try (var emitido=org.apache.pdfbox.Loader.loadPDF(certificados.pdfErp(id,edicion))) {
+      String texto=new org.apache.pdfbox.text.PDFTextStripper().getText(emitido);
+      assertTrue(texto.contains("Érica Modelo"));
+      assertTrue(texto.contains("3.º de Primaria, sección C8"));
+      assertTrue(texto.contains("Ajedrez"));
+      assertTrue(texto.contains("Trujillo, 30 de diciembre de 2026."));
+      var imagenes=emitido.getPage(0).getResources().getXObjectNames().iterator();
+      assertTrue(imagenes.hasNext());
+      assertInstanceOf(org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject.class,emitido.getPage(0).getResources().getXObject(imagenes.next()));
+      assertFalse(imagenes.hasNext());
+    }
+    mvc.perform(get(propios+"/"+edicion).with(cuenta)).andExpect(status().isNotFound());
+    certificados.publicar(id,edicion,ACTOR);
+    var publicadoEn=certificados.historial(id).getFirst().publicadaEn();
+    certificados.publicar(id,edicion,ACTOR);
+    assertEquals(publicadoEn,certificados.historial(id).getFirst().publicadaEn());
+    mvc.perform(get(propios)).andExpect(status().isUnauthorized());
+    mvc.perform(get(propios).with(cuenta)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+        .andExpect(jsonPath("$[0].id").value(edicion.toString()));
+    mvc.perform(get(propios+"/"+edicion).with(ajena)).andExpect(status().isNotFound());
+    mvc.perform(get(propios+"/"+edicion).with(cuenta)).andExpect(status().isOk())
+        .andExpect(content().contentType(MediaType.APPLICATION_PDF));
+    certificados.corregir(id,1,"Cambio verificado","fixture");
+    UUID segunda=certificados.emitir(id,2,ACTOR);
+    mvc.perform(get(propios+"/"+segunda).with(cuenta)).andExpect(status().isNotFound());
+    mvc.perform(get(propios+"/"+edicion).with(cuenta)).andExpect(status().isOk());
+    certificados.publicar(id,segunda,ACTOR);
+    mvc.perform(get(propios+"/"+edicion).with(cuenta)).andExpect(status().isNotFound());
+    mvc.perform(get(propios+"/"+segunda).with(cuenta)).andExpect(status().isOk());
+    objetos.put("ediciones/"+segunda+".pdf",new byte[]{1});
+    mvc.perform(get(propios+"/"+segunda).with(cuenta)).andExpect(status().isServiceUnavailable());
+
+    mvc.perform(get(ruta).param("anio","2026").with(coordinacion)).andExpect(status().isBadRequest());
+    mvc.perform(get(ruta+"/resumen").param("anio","2026").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.entregados").value(1));
+    mvc.perform(get(ruta).param("anio","2026").param("nivel","PRIMARIA").param("grado","3").param("seccion","C8")
+        .param("taller",ajedrez.id().toString()).with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.filas[0].id").value(id.toString()));
+    mvc.perform(delete(ruta+"/"+id).with(coordinacion).with(csrf())).andExpect(status().isNoContent());
+    mvc.perform(get(propios+"/"+segunda).with(cuenta)).andExpect(status().isNotFound());
+    mvc.perform(get(ruta+"/"+id+"/ediciones/"+segunda+"/pdf").with(coordinacion)).andExpect(status().isNotFound());
+    assertEquals(2,contar("SELECT count(*) FROM doc_certificado_ediciones WHERE certificado_id=?",id));
+    assertEquals(ACTOR,db.queryForObject("SELECT retirado_por FROM doc_certificados_taller WHERE id=?",String.class,id));
+
+    var nueva=Map.of("anio",2026,"matricula",matricula,"taller",ajedrez.id());
+    String respuesta=mvc.perform(post(ruta).with(coordinacion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(nueva))).andExpect(status().isOk()).andExpect(jsonPath("$.edicion").isString())
+        .andReturn().getResponse().getContentAsString();
+    var nuevaId=json.readTree(respuesta).get("id").asText();
+    assertNotEquals(id.toString(),nuevaId);
+    mvc.perform(post(ruta).with(coordinacion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(nueva))).andExpect(status().isConflict());
+    mvc.perform(delete(ruta+"/"+nuevaId).with(coordinacion).with(csrf())).andExpect(status().isNoContent());
+
+    var carga=Map.of("anio",2026,"inscripciones",List.of(Map.of("matricula",matricula,"taller",frances.id()),
+        Map.of("matricula",matricula,"taller",exclusivo),Map.of("matricula",matricula,"taller",frances.id())));
+    String loteCreado=mvc.perform(post(ruta+"/crear-lote").with(coordinacion).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(carga)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].certificado.edicion").isString())
+        .andExpect(jsonPath("$[1].error").value("El taller no está autorizado para ese nivel y periodo."))
+        .andExpect(jsonPath("$[1].duplicado").value(false)).andExpect(jsonPath("$[2].duplicado").value(true))
+        .andReturn().getResponse().getContentAsString();
+    var francesCreado=json.readTree(loteCreado).get(0).get("certificado");
+    var entregas=List.of(Map.of("id",francesCreado.get("id").asText(),"edicion",francesCreado.get("edicion").asText()),
+        Map.of("id",UUID.randomUUID(),"edicion",UUID.randomUUID()));
+    mvc.perform(post(ruta+"/publicar-lote").with(coordinacion).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(entregas)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].error").doesNotExist()).andExpect(jsonPath("$[1].error").isString());
+    mvc.perform(get(propios+"/"+francesCreado.get("edicion").asText()).with(cuenta)).andExpect(status().isOk());
+
+    var inicio=new CountDownLatch(1);
+    java.util.concurrent.Callable<CertificadosTaller.Certificado> emitirConcurrente=()->{
+      inicio.await();
+      try { return certificados.crearListo(2026,matricula,catalogo.get(2).id(),ACTOR); }
+      catch (CertificadosTaller.CertificadoDuplicado duplicado) { return null; }
+    };
+    try (var hilos=Executors.newFixedThreadPool(2)) {
+      var primera=hilos.submit(emitirConcurrente);
+      var otra=hilos.submit(emitirConcurrente);
+      inicio.countDown();
+      var primero=primera.get(15,TimeUnit.SECONDS);
+      var segundo=otra.get(15,TimeUnit.SECONDS);
+      assertTrue((primero==null) != (segundo==null));
+      certificados.eliminar((primero!=null?primero:segundo).id(),ACTOR);
+    }
+
+    for (int i=1;i<=15;i++) {
+      UUID tallerPrueba=UUID.randomUUID(), certificadoPrueba=UUID.randomUUID();
+      db.update("INSERT INTO doc_talleres(id,nombre,clave,creado_por) VALUES(?,?,?,'prueba')",
+          tallerPrueba,"Paginación "+i,"paginacion "+i);
+      db.update("""
+          INSERT INTO doc_certificados_taller(id,estudiante_id,matricula_id,taller_id,anio,creado_por)
+          VALUES(?,?,?,?,2026,'prueba')
+          """,certificadoPrueba,estudiante,matricula,tallerPrueba);
+      db.update("""
+          INSERT INTO doc_certificado_ediciones(id,certificado_id,numero,plantilla_id,estudiante_nombre,taller_nombre,
+             nivel,grado,seccion,bytes,sha256,emitida_por)
+          VALUES(?,?,1,?,'Prueba','Actividad','PRIMARIA',3,'C8',1,?,'prueba')
+          """,UUID.randomUUID(),certificadoPrueba,plantilla,"0".repeat(64));
+    }
+    mvc.perform(get(ruta).param("anio","2026").param("nivel","PRIMARIA").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(16)).andExpect(jsonPath("$.filas.length()").value(15));
+    mvc.perform(get(ruta).param("anio","2026").param("nivel","PRIMARIA").param("pagina","2").with(coordinacion))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.pagina").value(2)).andExpect(jsonPath("$.filas.length()").value(1));
+  }
+
+  @SafeVarargs
+  private static byte[] excelTalleres(List<String>... filas) throws Exception {
+    return excelTalleresConCabecera(List.of("Nombre completo","Talleres"),filas);
+  }
+
+  @SafeVarargs
+  private static byte[] excelTalleresConCabecera(List<String> cabecera,List<String>... filas) throws Exception {
+    try (var libro=new org.apache.poi.xssf.usermodel.XSSFWorkbook(); var salida=new java.io.ByteArrayOutputStream()) {
+      var hoja=libro.createSheet();
+      var primera=hoja.createRow(0);
+      for (int i=0;i<cabecera.size();i++) primera.createCell(i).setCellValue(cabecera.get(i));
+      for (int i=0;i<filas.length;i++) {
+        var fila=hoja.createRow(i+1);
+        for (int j=0;j<filas[i].size();j++) fila.createCell(j).setCellValue(filas[i].get(j));
+      }
+      libro.write(salida);
+      return salida.toByteArray();
+    }
   }
 
   private void estudianteSinMatricula(UUID persona,String dni) {

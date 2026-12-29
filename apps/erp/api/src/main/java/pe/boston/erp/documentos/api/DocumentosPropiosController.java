@@ -18,17 +18,20 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import pe.boston.erp.documentos.application.DocumentosPropios;
+import pe.boston.erp.documentos.application.CertificadosTaller;
 
 @RestController
 @RequestMapping("/api/erp/v1/integracion/documentos-propios")
 public class DocumentosPropiosController {
   private final DocumentosPropios documentos;
+  private final CertificadosTaller certificados;
   private final URI estado;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
-  public DocumentosPropiosController(DocumentosPropios documentos,
+  public DocumentosPropiosController(DocumentosPropios documentos,CertificadosTaller certificados,
       @Value("${BOSTON_IDENTIDAD_URL:http://identidad:9000}") String identidad) {
     this.documentos=documentos;
+    this.certificados=certificados;
     this.estado=URI.create(identidad+"/api/identidad/documentos/estado");
   }
 
@@ -41,6 +44,17 @@ public class DocumentosPropiosController {
   public ResponseEntity<byte[]> pdf(@AuthenticationPrincipal Jwt actor,@PathVariable UUID edicion) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
       .body(documentos.leer(estudiante(actor),edicion));
+  }
+
+  @GetMapping("/certificados")
+  public ResponseEntity<List<CertificadosTaller.Propio>> certificados(@AuthenticationPrincipal Jwt actor) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(certificados.propios(estudiante(actor)));
+  }
+
+  @GetMapping("/certificados/{edicion}")
+  public ResponseEntity<byte[]> certificado(@AuthenticationPrincipal Jwt actor,@PathVariable UUID edicion) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .body(certificados.pdfPropio(estudiante(actor),edicion));
   }
 
   private UUID estudiante(Jwt actor) {

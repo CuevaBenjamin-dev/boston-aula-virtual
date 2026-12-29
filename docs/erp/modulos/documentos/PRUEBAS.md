@@ -74,3 +74,12 @@ Pasaron 16 casos focalizados de backend y arquitectura, 5 de interfaz y la compi
 En el ERP local se verificaron la migración V17, la compilación servida y el acceso autenticado de Coordinación y Dirección. Se conservaron los conteos de registros institucionales, libretas y versiones de firma. El ERP local permanece disponible para el piloto del propietario, con cero nuevas publicaciones.
 
 Para revisar en local, abrir **Documentos → Libretas SIAGIE**, elegir carga libre u organizada y seleccionar la modalidad de publicación. En un PDF con tutor pendiente, Dirección debe contrastar el nombre y elegir una versión de firma. Tras completar firmas o autorizaciones, usar **Reanudar pendientes**. Una copia en modalidad confirmada se puede revisar en **Ver PDF firmado** antes de publicarla. Las escrituras de prueba se hicieron con datos sintéticos aislados.
+
+
+## Certificados de talleres
+
+- ERP: prueba de importación de varios talleres, tildes, entradas vacías, homónimos, grados inválidos y duplicados. Verifica borradores, errores individuales, CSRF, roles, emisión y publicación idempotentes, historial, integridad, denegación de acceso anónimo y cruzado y visibilidad de la última edición. Pasaron la prueba de certificados, la regresión de libretas propias y `ArquitecturaModularTest`.
+- Aula: 36 pruebas de API exitosas. Las dos interfaces compilaron en Docker.
+- HTTP local con OIDC, PostgreSQL y SeaweedFS: búsqueda por DNI e importación de tres inscripciones de dos estudiantes ficticios. La revisión no guardó borradores. Se emitió y publicó para ambos estudiantes. El PDF propio abrió y se descargó con bytes idénticos y sin caché. Las peticiones anónimas devolvieron 401 y las cruzadas 404. Se comprobó que una edición emitida seguía oculta antes de publicar y que el contrato de libretas respondía.
+- El PDF de prueba conserva la página de 1064,9 × 765,4 pt, la imagen de fondo y el contenido original. Contiene tres campos variables y una imagen de firma ficticia. Se revisó el resultado renderizado y se validó el PNG autorizado por separado, en memoria.
+- La prueba preexistente de incorporación histórica y matrícula ordinaria sigue fallando en la aserción de envío a Identidad. El mismo fallo se reprodujo de forma aislada sobre `HEAD`, antes de estos cambios.

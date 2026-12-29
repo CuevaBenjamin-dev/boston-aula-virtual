@@ -13,3 +13,13 @@ La migración no crea tablas del expediente final, tutorías, patrones aprendido
 `doc_siagie_grupos` registra ámbitos reutilizables y su cantidad esperada opcional. `doc_lotes_siagie` guarda la modalidad de publicación y el ámbito declarado. `doc_siagie_proceso` guarda el ámbito detectado, el estado operativo y el siguiente intento por PDF. Los lotes de diagnóstico anteriores conservan su flujo.
 
 `doc_siagie_tutores_confirmados` conserva la correspondencia aprobada entre tutoría y tutor histórico. `doc_siagie_patrones_firma` versiona los ajustes verificados por estructura. `doc_siagie_ediciones` guarda una copia privada por versión, con huella, permisos de firma aplicados y datos de auditoría. La vista `doc_siagie_publicacion_vigente` selecciona la edición publicada más reciente por identificador documental. La vista se consulta desde el ERP y queda disponible para la autorización familiar futura.
+
+
+## V21 — Certificados de talleres
+
+`doc_talleres` conserva el catálogo. `doc_certificado_plantillas` versiona el PDF y el PNG privados. `doc_certificados_taller` registra estudiante, taller y año como clave única, conserva matrícula y revisión de trabajo y referencia la edición publicada. `doc_certificado_ediciones` conserva el PDF privado, huella, plantilla y valores impresos por revisión. Las operaciones registran actor y fechas. La corrección conserva motivo y publicación anterior hasta la nueva publicación. V21 agrega estas tablas.
+
+
+### V22 de Certificados de talleres
+
+`doc_talleres_ambitos` identifica la autorización del taller por año y nivel. La migración carga seis ámbitos de 2026 y conserva el catálogo histórico. `doc_certificado_plantillas.geometria` conserva la versión 1 para plantillas existentes y exige la versión 2 al emitir con el diseño vectorial. El histórico de ediciones y sus referencias permanece disponible.

@@ -1,3 +1,4 @@
+import CertificadosEstudiante from './CertificadosEstudiante';
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -37,7 +38,7 @@ export function InicioEstudiante({ nombre }: { nombre?: string }) {
   );
 }
 
-export default function DocumentosEstudiante({ usuario }: { usuario: string }) {
+function LibretasEstudiante({ usuario }: { usuario: string }) {
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["documentos-propios", usuario],
     queryFn: () => api<Libreta[]>("/documentos", { cache: "no-store" }),
@@ -123,4 +124,11 @@ export default function DocumentosEstudiante({ usuario }: { usuario: string }) {
       </div>
     </section>
   );
+}
+
+export default function DocumentosEstudiante({ usuario }: { usuario: string }) {
+  return <>
+    <LibretasEstudiante usuario={usuario} />
+    <CertificadosEstudiante usuario={usuario} />
+  </>;
 }

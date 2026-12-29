@@ -1,0 +1,36 @@
+
+name: bbs-certificados-local
+services:
+  seaweedfs:
+    ports: !reset []
+  identidad:
+    image: boston-aula-identidad:latest
+    environment:
+      BOSTON_ISSUER: http://localhost:19000
+      BOSTON_PUBLIC_URL: http://localhost:18088
+      BOSTON_ERP_PUBLIC_URL: http://127.0.0.1:18089
+      BOSTON_ERP_AUTH_PUBLIC_URL: http://localhost:19000
+      BOSTON_CUSTODIA_SIAGIE: ""
+      JAVA_TOOL_OPTIONS: -Xmx320m
+    ports: !override ["127.0.0.1:19000:9000"]
+    volumes: !override
+      - type: bind
+        source: ${BBS_CERTIFICADOS_CUENTAS:?Proporciona un archivo privado con cuentas sintéticas}
+        target: /run/secrets/boston-cuentas-iniciales
+        read_only: true
+  api-erp:
+    environment:
+      BOSTON_ISSUER: http://localhost:19000
+      BOSTON_ERP_PUBLIC_URL: http://127.0.0.1:18089
+      BOSTON_ERP_AUTH_PUBLIC_URL: http://localhost:19000
+      JAVA_TOOL_OPTIONS: -Xmx384m
+  api-aula:
+    environment:
+      BOSTON_ISSUER: http://localhost:19000
+      BOSTON_PUBLIC_URL: http://localhost:18088
+      BOSTON_DATOS_DEMO: "false"
+      JAVA_TOOL_OPTIONS: -Xmx384m
+  proxy:
+    ports: !override ["127.0.0.1:18088:80"]
+  erp-proxy:
+    ports: !override ["127.0.0.1:18089:80"]

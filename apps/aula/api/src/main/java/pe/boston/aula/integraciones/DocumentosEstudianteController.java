@@ -38,6 +38,24 @@ public class DocumentosEstudianteController {
       .body(erp.documentoPropio(credencial(actor,cliente),edicion));
   }
 
+  @GetMapping("/certificados")
+  public ResponseEntity<byte[]> certificados(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+      .body(erp.certificadoPropio(credencial(actor,cliente),null));
+  }
+
+  @GetMapping("/certificados/{edicion}")
+  public ResponseEntity<byte[]> certificado(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente,
+      @PathVariable UUID edicion,@RequestParam(defaultValue="false") boolean descargar) {
+    var disposicion=descargar?ContentDisposition.attachment():ContentDisposition.inline();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .header(HttpHeaders.CONTENT_DISPOSITION,disposicion.filename("certificado-taller.pdf").build().toString())
+      .header("X-Content-Type-Options","nosniff")
+      .body(erp.certificadoPropio(credencial(actor,cliente),edicion));
+  }
+
   private String credencial(OidcUser actor, OAuth2AuthorizedClient cliente) {
     if (actor==null || !"ESTUDIANTE".equals(actor.getClaimAsString("tipo")))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);

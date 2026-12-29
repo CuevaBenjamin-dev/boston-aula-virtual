@@ -314,3 +314,136 @@ Queda una comprobación de aceptación antes de recomendar la apertura: confirma
 El propietario autorizó y ejecutó la apertura de BBS. La verificación externa independiente confirmó HTTP 200, HTML y validación TLS en Aula, ERP e Identidad (login). Nginx permanece activo. La comprobación de coexistencia dio HTTP 401 en la ruta protegida de Valana y HTTP 200 en Moodle de prueba y el sitio bostonbbs.com. La URL boston.edu.pe respondió 403 y su upstream 4321 rechazó la conexión desde el VPS; test.boston.edu.pe no resolvió y el dominio raíz eliascapellan.edu.pe respondió 404. Esas sondas no confirman esos sitios y no se modificaron sus configuraciones ni servicios.
 
 Se verificaron únicamente las páginas de acceso tras la apertura. La ejecución automática inicial del respaldo y la prueba productiva de rechazo de una libreta ajena conservan su estado previo. El despliegue de GitHub Actions sigue postergado.
+
+
+## Certificados de talleres
+
+Implementación local de coordinación v1.104 en el tercer acceso de Documentos y en Mis documentos. La carga Excel y el alta manual reutilizan matrículas del periodo. Cada estudiante, taller y año tiene un registro con borradores, ediciones emitidas y publicación explícita. La corrección conserva el historial y la edición publicada hasta su sustitución. Identidad y el flujo SIAGIE se conservan.
+
+El Word contiene el diseño como imagen. El PDF conserva la página apaisada de aproximadamente 1065 × 765 pt. Los campos superpuestos usan Helvetica Bold porque los adjuntos carecen de fuente editable. El modelo mantiene sus fechas impresas y permite emitir para 2026. Dirección registra plantilla y firma autorizada en el almacenamiento privado de certificados.
+
+El entorno aislado `infra/compose.certificados-local.yaml` usa PostgreSQL, SeaweedFS y cuentas sintéticas independientes. ERP en `http://127.0.0.1:18089/documentos`, Aula en `http://localhost:18088/documentos` e Identidad en el puerto 19000, todos en loopback. Para levantarlo se utiliza un archivo privado de cuentas sintéticas y las variables locales de Compose. La prueba utiliza el modelo original en blanco y un sello ficticio. La base habitual mantiene su historial de migraciones.
+
+### Revisión visual de Certificados de talleres
+
+El ERP presenta los tres accesos de Documentos en una fila de columnas iguales. Certificados reutiliza indicadores, paneles, campos, botones, confirmaciones y tabla del ERP. El periodo se consulta junto al título. El registro individual y Excel tienen vistas separadas que comparten el listado de inscripciones por revisar. El Excel se descarga con una hoja y los cinco encabezados, sin datos. El catálogo se amplía junto al selector de taller.
+
+La tabla tiene búsqueda sin distinción de tildes, filtro por estado, acciones por edición y desplazamiento contenido en pantallas estrechas. La emisión y la publicación muestran confirmaciones diferenciadas. En Dirección, la configuración privada conserva su panel desplegable. El refinamiento se aplica solo al frontend del entorno aislado. La revisión visual del propietario sigue pendiente.
+
+La compilación del ERP y siete pruebas de regresión de Documentos pasaron. En Chrome autenticado se verificaron anchos de 1440, 768, 390 y 320 px, panel privado según rol, búsqueda por DNI, filtros, vista previa, historial, descarga de la plantilla vacía e importación de tres inscripciones sintéticas. Se cancelaron los dos diálogos sin emitir ni publicar.
+
+
+### Segunda revisión de Certificados de talleres
+
+La emisión 2026 se dibuja con PDFBox en una página de 1064,9 × 765,4 pt. El fondo, bordes, curvas, logotipo, marca de agua y líneas son vectores. Los textos y las fechas son seleccionables. El PDF original tenía una sola imagen visible y una referencia a Cambria sin texto extraíble. La reconstrucción usa Times Bold para marca y título, y Helvetica regular y negrita para el resto. El nombre largo puede ocupar dos líneas. El grado, nivel y sección se consultan en la matrícula y se imprimen como «1.º de Primaria, sección A».
+
+La V22 agrega el catálogo 2026 por periodo y nivel con Ajedrez, Robótica y Francés. La selección y el Excel usan el mismo ámbito y se normalizan tildes, espacios y mayúsculas. Las nuevas emisiones requieren una plantilla de geometría 2 autorizada por Dirección. El PNG original de firma y sello se almacena únicamente en el bucket privado de Certificados y es la única imagen del nuevo PDF. Las ediciones anteriores conservan su archivo, su referencia de plantilla y su publicación.
+
+Aplicación y revisión realizadas en el entorno local aislado de Certificados. La revisión manual del diseño queda pendiente.
+
+
+Verificación de esta etapa: compilación de API y ERP Web, prueba modular, regresión de libretas propias y prueba focalizada de certificados con publicación, sustitución, acceso cruzado denegado e integridad. En Chrome de escritorio se importaron y emitieron tres muestras firmadas con el PNG real, de Primaria y Secundaria. Se verificaron las huellas de los PDF, las proporciones, colores y transparencia de la firma, las áreas de texto y el renderizado a 100 %, 200 % y 400 %. Las tres muestras quedaron emitidas para revisión privada. Se conservaron las dos publicaciones anteriores del entorno aislado.
+
+
+### Creación, consulta y entrega en el piloto
+
+En Certificados, el registro individual crea el PDF de la matrícula del periodo en una operación. Excel conserva revisión, corrección, duplicados y resultados por fila. Los certificados generados mediante Excel se pueden revisar y entregar juntos. La interfaz usa Pendiente y Entregado. Los controles de plantilla, corrección y versiones quedan en el contrato institucional interno.
+
+La vista inicial consulta solo el resumen y las opciones de filtros. El servidor requiere taller, nivel, grado o sección, aplica los filtros combinados y devuelve hasta 15 filas con el total en la misma lectura. La oferta del periodo determina las opciones académicas. La V23 registra quién retiró el certificado y cuándo, conserva las ediciones y limita la unicidad a los registros activos. El retiro impide nuevas descargas por URL directa desde ERP y Aula, incluso para el titular. Los archivos guardados previamente por un usuario quedan fuera del alcance de la retirada.
+
+La firma y el sello usan el mismo PNG y se escalan al 165 %. El centro se desplaza 20,9 pt a la izquierda y el borde inferior termina 40,2 pt bajo la línea. La comparación con los mismos datos verificó que los vectores, textos y píxeles fuera de esa área permanecen idénticos. No se regeneraron ediciones anteriores.
+
+
+La validación del piloto comprobó en Chrome de escritorio que al entrar, cambiar filtros y limpiarlos no se solicitan certificados. El cambio de periodo se probó con opciones de prueba en el navegador, pues el piloto solo tiene 2026. Se verificaron creación con los datos de matrícula, vista y descarga, entrega individual y Excel, retirada con rechazo de la URL anterior y recreación. En PostgreSQL de pruebas, 16 coincidencias se dividieron en páginas de 15 y 1. Pasaron la prueba de arquitectura y las de certificados y libretas propias. La muestra con la firma ajustada quedó pendiente y las dos publicaciones previas se conservaron.
+
+
+### Selección múltiple y filtros aplicados en el piloto
+
+La creación manual reúne estudiantes de búsquedas por nombre o DNI y de aulas de la oferta del periodo. Las selecciones de matrícula y de taller se mantienen al alternar el panel derecho. Se conserva una matrícula por estudiante. Se puede seleccionar o desmarcar un aula, retirar estudiantes de la selección y marcar talleres individualmente o en conjunto. La cantidad prevista cuenta las combinaciones compatibles con el nivel. El resultado distingue creados, omitidos por duplicidad, errores y solicitudes sin confirmar ante una interrupción. La creación produce PDF pendientes. Publicar es una acción explícita y da acceso al titular en Mis documentos.
+
+- `apps/erp/web/src/modules/documentos/SeleccionManualCertificados.tsx` contiene el selector manual, el panel derecho, el cálculo de combinaciones y la selección por aula.
+- `apps/erp/web/src/modules/documentos/CertificadosTalleres.tsx` contiene `crearLote`, `publicar`, `buscarPagina`, `cambiarFiltro` y `limpiarFiltros`. Los filtros en edición y los aplicados se guardan por separado. Solo Buscar certificados aplica los nuevos filtros desde la página 1. La paginación y la actualización tras acciones usan la consulta aplicada. Limpiar o cambiar de periodo vacía la consulta.
+- `apps/erp/web/src/modules/documentos/documentos.css` mantiene el diseño del ERP, limita el desplazamiento al panel de selección y protege los botones frente a nombres largos.
+- `apps/erp/api/src/main/java/pe/boston/erp/documentos/api/CertificadosTallerController.java` expone `GET /matriculas/aula?anio&nivel&grado&seccion` bajo `/api/erp/v1/documentos/certificados-talleres`. Conserva `GET /matriculas?anio&buscar`, `POST /importar` y la consulta filtrada paginada. `POST /crear-lote` devuelve por inscripción `certificado`, `error` y `duplicado`. `POST /publicar-lote` recibe las parejas de identificador y edición. La ruta previa se mantiene por compatibilidad.
+- `apps/erp/api/src/main/java/pe/boston/erp/documentos/application/CertificadosTaller.java` reúne `matriculasAula`, `crearListo` y el control de elegibilidad por matrícula y catálogo. La V23 existente impide duplicados activos incluso bajo concurrencia. Cada combinación se procesa en su transacción. La retirada conserva auditoría y bloquea la descarga por URL previa.
+- `apps/erp/api/src/test/java/pe/boston/erp/documentos/IncorporacionSiagieTest.java` comprueba consultas por aula, catálogo por nivel, respuesta por fila, concurrencia, paginación, publicación privada y retirada.
+
+No se agregó una migración. Se reutilizan el PDF vectorial y la geometría de firma aprobados.
+
+
+Verificación de selección múltiple en el piloto: la compilación de API y ERP Web y las diez pruebas focalizadas pasaron (tres de API y siete de Documentos Web). En Chrome de escritorio se comprobaron búsqueda por nombre y DNI, el botón sin quiebre con un nombre largo, selección individual y por aula, alternancia de paneles, exclusión y selección de talleres. De 14 matrículas de prueba se seleccionaron 13 para Francés y Robótica. Se crearon 26 PDF pendientes, con un nombre de 156 caracteres incluido. Al repetir se omitieron 26 duplicados y la prueba simultánea sobre una misma combinación dejó una sola creación. El lote de 26 queda pendiente en el piloto para revisión.
+
+La consulta conservó los resultados al editar filtros, mantuvo los filtros aplicados al paginar (15 por página) y volvió a la página 1 al buscar de nuevo. Se verificó la limpieza y el cambio de periodo con una opción simulada, pues el piloto solo tiene 2026. Con cuentas sintéticas se verificaron Excel de cinco columnas, vista previa, publicación individual y masiva, acceso exclusivo en Aula, retirada con URL denegada, recreación y lectura de libretas propias. Las publicaciones de verificación se retiraron después de la prueba. No se probaron móviles ni tabletas en esta etapa.
+
+
+### Formato definitivo de Excel y publicación masiva directa
+
+Esta decisión sustituye el formato anterior de cinco columnas. El XLSX debe tener una sola hoja y exactamente dos encabezados, **Nombre completo** y **Talleres**. La segunda celda de cada fila separa talleres por comas. La plantilla descargable contiene solo esos encabezados. La revisión usa exclusivamente el periodo elegido en el ERP. Busca el nombre completo normalizado por tildes, mayúsculas y espacios, en el orden de nombres y apellidos o el orden inverso exacto. Admite matrículas vigentes y finalizadas, incluidas las históricas de SIAGIE, y obtiene su nivel, grado y sección. Si hay más de una matrícula elegible, requiere revisión.
+
+La revisión distingue nombre inexistente, estudiante conocido sin matrícula elegible, coincidencia ambigua, taller inexistente o fuera del periodo, taller incompatible con el nivel, campos vacíos, estructura inválida y duplicados. Cada combinación válida puede continuar aunque otras tengan errores. Las fórmulas y los datos fuera de las dos columnas se marcan por fila. Los encabezados incompatibles impiden la revisión. La creación posterior sigue dejando los certificados pendientes.
+
+- `apps/erp/api/src/main/java/pe/boston/erp/documentos/domain/ImportacionTalleres.java` valida el XLSX de dos columnas y conserva el número de fila.
+- `apps/erp/api/src/main/java/pe/boston/erp/documentos/application/CertificadosTaller.java`, en `revisar`, cruza las matrículas del periodo, el catálogo, los duplicados del archivo y los certificados activos. Conserva `POST /api/erp/v1/documentos/certificados-talleres/importar` con parámetros `anio` y `archivo`, y el flujo `/crear-lote`.
+- `apps/erp/web/src/modules/documentos/CertificadosTalleres.tsx` muestra los datos académicos resueltos en la revisión y ejecuta `publicar(lote)` al pulsar Publicación masiva. Un bloqueo síncrono evita dos ejecuciones y el botón se deshabilita mientras se procesa. El endpoint `/publicar-lote`, el lote seleccionado y las confirmaciones de publicación individual, eliminación y retirada se conservan.
+- `apps/erp/web/src/modules/documentos/plantilla-certificados-talleres.xlsx` contiene la plantilla vacía. `apps/erp/api/src/test/java/pe/boston/erp/documentos/IncorporacionSiagieTest.java` cubre el formato, el periodo, la ambigüedad, la compatibilidad y los duplicados.
+
+No se agregó una migración. La preparación de producción queda pendiente de aprobación.
+
+
+Verificación: compilaciones de API y Web correctas. Pasaron tres pruebas focalizadas de API y arquitectura, y siete pruebas de Documentos Web. Las pruebas automatizadas incluyeron homónimos, periodo incorrecto, taller incompatible, formato anterior rechazado, campos vacíos, duplicados y libretas propias. En Chrome de escritorio se descargó la plantilla de dos columnas, se revisaron tres combinaciones válidas y tres con errores y se verificó que los tres PDF quedaran pendientes antes de publicar. Un doble clic produjo una sola petición sin diálogo con el botón deshabilitado. Se verificaron el acceso exclusivo en Aula, el retiro de los documentos sintéticos de prueba y las confirmaciones de publicación individual y eliminación. El registro manual y la consulta de libretas se probaron en el piloto.
+
+### Tarjetas y confirmaciones de escritorio en el piloto
+
+Esta revisión repone la confirmación explícita de publicación masiva y conserva el formato Excel de dos columnas. El diseño y las comprobaciones de interfaz se limitan a escritorio. La referencia de Chrome es 1440 px. Los ajustes para móviles y tabletas quedan aplazados.
+
+- `apps/erp/web/src/modules/documentos/CertificadosTalleres.tsx` mantiene la selección manual en el estado del módulo para compartir los contadores con la cabecera. El diálogo reutilizable `Confirmar` presenta publicación individual y masiva, eliminación y retirada desde las tablas existentes. La publicación masiva muestra la cantidad exacta del lote antes de confirmar. Cancelar, cerrar y pulsar Escape conservan el lote y devuelven el foco al control que abrió el diálogo. Se conserva el bloqueo de ejecución y la actualización de las tablas.
+- `apps/erp/web/src/modules/documentos/SeleccionManualCertificados.tsx` presenta una zona debajo de los controles con coincidencias, aula, selección actual o catálogo. Las tarjetas de estudiantes y talleres se activan en toda su superficie y conservan el control por teclado mediante casillas. Las selecciones persisten entre vistas. El cálculo usa las combinaciones autorizadas por nivel.
+- `apps/erp/web/src/modules/documentos/documentos.css` contiene la cuadrícula de hasta cinco tarjetas por fila, los estados de selección, el diálogo y las transiciones de 240 ms. Respeta la preferencia de movimiento reducido.
+
+Se conservan los contratos de matrículas, `/crear-lote`, `/publicar-lote` y la consulta paginada. Esta intervención se aplica en el ERP web del piloto con las migraciones existentes. Continúa pendiente la aprobación visual y funcional del propietario.
+
+La compilación de ERP web y las siete pruebas de Documentos pasaron. Pasaron también las tres pruebas de API seleccionadas para certificados, libretas propias y arquitectura. En Chrome a 1440 px se comprobaron cinco columnas, nombres largos, búsqueda por nombre y DNI, selección de un aula de 14 con una exclusión, persistencia al alternar vistas y previsión de 26 certificados con dos talleres. Se verificaron la plantilla Excel de dos columnas, los filtros aplicados, la paginación de 15 filas y el movimiento reducido.
+
+La prueba de escritura del piloto creó tres PDF sintéticos y omitió un duplicado. Se publicó uno de manera individual y dos en una sola petición masiva tras confirmar el total. Cancelar, cerrar y pulsar Escape no enviaron escrituras. Se verificaron eliminación pendiente, retirada de los publicados, rechazo de sus URL retiradas en ERP, recreación posterior y acceso propio y cruzado desde Aula con cuentas sintéticas. Los certificados creados para la prueba se retiraron o eliminaron mediante el flujo normal y conservaron su auditoría. El ERP aislado queda accesible en `http://127.0.0.1:18089/documentos`.
+
+### Desplazamiento y transiciones de Crear certificado
+
+El cuerpo del panel anterior tenía un límite de 340 px, desplazamiento propio y una animación solo al entrar. Ahora las coincidencias, el aula y los estudiantes seleccionados crecen con todas las tarjetas devueltas, en la misma cuadrícula de cinco columnas a 1440 px. El desplazamiento es el de la página. Se retiró la leyenda visible «Seleccionar por aula». El grupo conserva su nombre accesible y las cuatro etiquetas y campos comparten la misma alineación vertical.
+
+- `apps/erp/web/src/modules/documentos/SeleccionManualCertificados.tsx` incorpora `PanelManualAnimado`. Conserva temporalmente la vista saliente e impide interactuar con ella. Durante una consulta, mantiene la última vista visible sin controles activos hasta recibir el resultado. `ResizeObserver` mide la altura natural y Web Animations interpola durante 240 ms. Si otra interacción interrumpe la animación, se retoma desde la altura visible. Al desmarcar una tarjeta en Ver selección, el foco vuelve a ese botón.
+- `apps/erp/web/src/modules/documentos/documentos.css` modifica `.cert-manual-controles`, `.cert-aula` y `.cert-panel-seleccion-cuerpo`. Las clases `.cert-panel-seleccion-transicion`, `.cert-panel-seleccion-entrada` y `.cert-panel-seleccion-salida` combinan altura, opacidad y un desplazamiento de 3 px. La capa de transición recorta solo lo que queda fuera de la altura animada y carece de desplazamiento propio. El movimiento reducido desactiva la animación.
+
+Los endpoints y las reglas de negocio permanecen intactos. Se conservan el mínimo de búsqueda, el filtrado por aula, las selecciones y el cálculo de combinaciones. El alcance se limita a Crear certificado en el piloto de escritorio. Continúa pendiente la revisión visual del propietario.
+
+La compilación del ERP web y las siete pruebas focalizadas de Documentos pasaron. En Chrome a 1440 px se comprobaron 18 coincidencias, un aula de 14 matrículas y una selección de 15 estudiantes. Las tres vistas mostraron todas las tarjetas devueltas sin scroll interno. Se comprobaron la alineación de los cuatro campos, los fotogramas intermedios al crecer y reducirse el panel, la selección individual y global, los cambios rápidos de vista, la persistencia de selecciones, el retorno de foco y el movimiento reducido. La prueba no generó escrituras ni errores JavaScript. El ERP piloto respondió HTTP 200 en `http://127.0.0.1:18089/documentos`. La comprobación visual se limitó a Chrome de escritorio.
+
+### Filtros combinados y consulta automática de Certificados
+
+La consulta automática sustituye la búsqueda manual mediante botón en Consultar certificados. La vista comienza vacía mientras Taller, Nivel, Grado y Sección estén en Todos o Todas. Cada cambio aplica los filtros combinados y vuelve a la primera página. Se conservan las 15 filas por página y se descartan las respuestas de consultas superadas.
+
+- `apps/erp/web/src/modules/documentos/CertificadosTalleres.tsx` gestiona filtros, página, respuesta vigente y recarga después de crear, publicar o retirar. Al retirar un filtro, los demás conservan sus valores compatibles con la oferta.
+- `apps/erp/web/src/modules/documentos/SeleccionManualCertificados.tsx` combina texto y filtros académicos con 220 ms de espera antes de solicitar. El enfoque del campo Estudiante conserva el panel. Nivel y grado traen todas las secciones, y borrar el texto recupera el ámbito académico. Los botones de selección global afectan solo a las matrículas visibles. El componente compartido `PanelResultadosCertificados` conserva la vista anterior mientras carga, con controles inactivos, y anima opacidad y altura en 240 ms. Mantiene altura natural y respeta el movimiento reducido.
+- `apps/erp/api/src/main/java/pe/boston/erp/documentos/api/CertificadosTallerController.java` y `apps/erp/api/src/main/java/pe/boston/erp/documentos/application/CertificadosTaller.java` amplían `GET /api/erp/v1/documentos/certificados-talleres/matriculas/aula` con `seccion` y `buscar` opcionales. `GET …/matriculas` admite `nivel` opcional cuando aún no se eligió un grado. El servidor aplica el mismo periodo, elegibilidad, autorización y reglas de coincidencia. La búsqueda general mantiene el límite de 25 y la consulta por grado devuelve todas las coincidencias.
+- `apps/erp/api/src/test/java/pe/boston/erp/documentos/IncorporacionSiagieTest.java` cubre dos secciones del mismo grado, exclusión de otro grado y búsquedas por nombre y DNI.
+
+Se conservan el contrato paginado de certificados y las operaciones de creación, publicación y retirada. El cambio no requiere migraciones. La validación visual se limita a Chrome de escritorio en el piloto.
+
+Compilación de API y ERP web correcta. Pasaron siete pruebas focalizadas web y cuatro de API y arquitectura. En Chrome a 1440 px se comprobaron tres matrículas sintéticas de 3.º de Primaria en dos secciones, la restricción por sección, el enfoque sin cierre, la recuperación al borrar texto, la selección persistente y las operaciones globales sobre el resultado visible. La consulta automática se verificó con Francés, filtros combinados, 15 filas por página y retorno a la primera página al cambiar filtros. Una respuesta de prueba retenida se liberó después de la más reciente y no alteró sus resultados. Se verificaron las transiciones, el movimiento reducido, el acceso a la plantilla Excel, al PDF y al diálogo de publicación sin escrituras en el piloto.
+
+### Retorno al listado y acciones compactas de Certificados
+
+- `apps/erp/web/src/modules/documentos/SeleccionManualCertificados.tsx` devuelve la vista a estudiantes al enfocar o pulsar Estudiante, Nivel, Grado o Sección, incluso si el valor se conserva. La consulta depende del texto, el ámbito académico y el periodo. Cambiar entre Ver selección y el listado reutiliza la respuesta vigente y conserva estudiantes y talleres. El render común de `tarjetaEstudiante` elimina las iniciales de ambas vistas.
+- `apps/erp/web/src/modules/documentos/documentos.css` alinea nombre y datos académicos en `.cert-tarjeta-estudiante` con 14 px de margen interior izquierdo y casilla a la derecha. Conserva la cuadrícula de cinco columnas, la altura natural, los colores de selección y la transición de 240 ms. En `.cert-acciones-consulta` aplica controles de 28 px, iconos de 13 px, separación de 8 px y radio de 4 px. La fila medida en Chrome tiene 39 px.
+- `apps/erp/web/src/modules/documentos/CertificadosTalleres.tsx` usa la presentación compacta de `acciones` solo en Consultar certificados. El PDF conserva su enlace en una pestaña nueva. Publicar, Eliminar y Retirar conservan sus condiciones por estado y confirmaciones. `apps/erp/web/src/shared/ui/IconoInstitucional.tsx` reutiliza el documento institucional y define publicación y papelera.
+
+Los endpoints, permisos y reglas de negocio permanecen intactos, al igual que Excel, generación, publicación, auditoría, Aula, Libretas SIAGIE y Firmas y sellos. La intervención también actualiza `docs/erp/modulos/documentos/MEMORIA_TECNICA_SIAGIE.md` y `docs/erp/modulos/documentos/ESTADO.md`.
+
+La compilación del ERP web, las siete pruebas web de Documentos y la regresión de API de certificados pasaron. En Chrome a 1440 px se verificó el retorno con los cuatro campos sin cambiar valores ni repetir peticiones, incluido un retorno con texto. Se conservaron tres estudiantes y dos talleres. Se comprobaron las 14 tarjetas del aula, los nombres largos, la alineación, los tres controles compactos, el PDF y las confirmaciones de publicación, eliminación y retirada. La prueba de Chrome usó datos sintéticos y no realizó escrituras en el piloto. La regresión de API usó una base de pruebas temporal. Queda pendiente la revisión del propietario.
+
+### Aprobación definitiva y registro de la publicación
+
+El propietario aprobó el módulo completo y autorizó su despliegue. La versión de aplicación incluye ERP Web, ERP API, Aula Web y Aula API. Se conserva el vectorial, el catálogo 2026, la integración de documentos privados y las operaciones de publicación auditada. V21, V22 y V23 siguen el orden previsto. La plantilla y la firma de geometría 2 se verificaron por longitud y huella contra el registro activo del piloto. Los archivos se custodian fuera del repositorio y deben configurarse mediante la operación privada de Dirección.
+
+El manifiesto de la ejecución de producción 51378079323 registró Identidad y Aula Web, pero su traza solo mostró la sustitución de Identidad. Un comando consumidor de entrada dentro del bucle reprodujo el paso de dos o más líneas a un componente procesado. `infra/produccion/desplegar.sh` lee el manifiesto en un descriptor independiente, y la prueba con cuatro entradas las procesó todas. `.github/workflows/produccion.yaml` permite publicar las imágenes de un cambio marcado `[bbs-imagenes]` sin activar el VPS y comprueba adicionalmente las regresiones de certificados y libretas propias.
+
+La auditoría del árbol vigente detectó avisos preexistentes de Vite, React Router y parse5. Los manifiestos y lockfiles web se actualizaron a versiones compatibles y ambas auditorías quedaron sin vulnerabilidades. La prueba general `IncorporacionSiagieTest.confirmaPorLoteYEnParaleloSinProyectarHistoriaYPermiteIngresoOrdinario` reproduce la misma aserción fallida que la CI del commit base `2381c78`, ejecución 51378079040. La prueba sigue activa y el flujo productivo de matrículas y cuentas conserva su implementación. Las pruebas focalizadas de certificados y libretas se ejecutan por separado.

@@ -34,3 +34,10 @@ El trabajador de SIAGIE continúa después del diagnóstico en los lotes con mod
 PDFBox agrega las imágenes como un flujo adicional. La transformación usa rotación y caja de recorte. Se valida que las marcas queden separadas, en área libre y visibles tras guardar. El render de la copia debe coincidir con el original fuera de los rectángulos de firma. Una revisión válida puede guardar ajustes relativos para estructuras compatibles.
 
 Las rutas `/api/erp/v1/documentos/siagie/lotes/{lote}/libretas` consultan avance, grupos y ediciones, reanudan pendientes y gestionan confirmaciones. Las vistas de página y copias pasan por la autorización del ERP y responden sin caché. Los originales, imágenes de firma y versiones editadas se conservan en SeaweedFS privado.
+
+
+## Certificados de talleres
+
+El ERP usa `/api/erp/v1/documentos/certificados-talleres` para catálogo, búsqueda, revisión de Excel, borradores, emisión, historial y publicación. POI aplica límites de archivo, descompresión y filas. PDFBox superpone campos y firma sobre el modelo institucional verificado por huella. SeaweedFS usa un bucket privado dedicado.
+
+Aula accede a la API ERP de documentos propios con el token estudiantil. ERP comprueba cuenta habilitada, identidad institucional y edición publicada del titular. Verifica tamaño y huella del PDF y entrega `Cache-Control: no-store`. Se conservan las rutas de libretas.

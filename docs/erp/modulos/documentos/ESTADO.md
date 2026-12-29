@@ -50,3 +50,56 @@ La política v1.53 limita el PDF firmado a superponer imágenes. Se revirtió la
 | Verificación y pruebas | En progreso | Pruebas focalizadas y migración local verificadas. Las 17 publicaciones se conservaron. Pendiente el primer acceso manual real. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#contraseñas-temporales-estudiantiles--coordinación-v150). |
 
 En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional. La matrícula ordinaria conserva su entrega de contraseña temporal y cambio obligatorio. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-excepcional--coordinación-v158).
+
+
+## Certificados de talleres
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | Alcance local autorizado en coordinación v1.104 y en el encargo de Certificados de talleres. |
+| Análisis funcional | Completada | [Carga, emisión, publicación y corrección](ESPECIFICACION.md#certificados-de-talleres). |
+| Arquitectura | Completada | [Migración V21 y almacenamiento privado](MODELO_DATOS.md#v21--certificados-de-talleres). |
+| Implementación | Completada | ERP Documentos y Aula Mis documentos, con modelo y firma independientes de SIAGIE. |
+| Verificación y pruebas | En progreso | [Pruebas automatizadas y validación local](PRUEBAS.md#certificados-de-talleres). Pendiente aceptación visual del propietario. |
+
+### Refinamiento de escritorio
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | Diseño aprobado para escritorio. Referencia de 1440 px. Móviles y tabletas aplazados. |
+| Análisis funcional | Completada | Selección persistente entre vistas y confirmación expresa antes de publicar, eliminar o retirar. |
+| Arquitectura | Completada | Cambios acotados al ERP web de Certificados con los contratos y migraciones existentes. |
+| Implementación | Completada | Cuadrícula de selección, contadores, diálogos compartidos y transiciones con movimiento reducido. |
+| Verificación y pruebas | En progreso | Compilación, diez pruebas focalizadas y recorrido de Chrome en el piloto. Queda la aceptación visual y funcional del propietario. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#tarjetas-y-confirmaciones-de-escritorio-en-el-piloto). |
+
+### Panel de Crear certificado en escritorio
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | Desplazamiento de página, transición de entrada y salida y alineación de los cuatro campos. |
+| Análisis funcional | Completada | Se conservan tarjetas, selecciones y comportamiento de los filtros. |
+| Arquitectura | Completada | Ajuste en `SeleccionManualCertificados.tsx` y `documentos.css`. Los endpoints y las reglas de negocio permanecen intactos. |
+| Implementación | Completada | Panel de altura natural con transiciones de 240 ms, movimiento reducido y grupo de aula con nombre accesible. |
+| Verificación y pruebas | En progreso | Compilación, siete pruebas focalizadas y Chrome a 1440 px aprobados. Pendiente la revisión visual del propietario. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#desplazamiento-y-transiciones-de-crear-certificado). |
+
+### Filtros combinados y consulta automática
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | Búsqueda académica combinada, sección adicional y consulta automática en escritorio. |
+| Análisis funcional | Completada | La consulta mediante botón queda sustituida por cambios de filtro con paginación desde la primera página. |
+| Arquitectura | Completada | Parámetros opcionales en las rutas de matrículas y componente de transición compartido. Se conservan autorización, elegibilidad y contrato de certificados. |
+| Implementación | Completada | Filtros combinados, selección persistente y descarte de respuestas superadas. Sin migraciones. |
+| Verificación y pruebas | En progreso | Compilación, once pruebas focalizadas y recorrido en Chrome a 1440 px. Pendiente aprobación definitiva del propietario. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#filtros-combinados-y-consulta-automática-de-certificados). |
+
+### Retorno al listado y acciones compactas
+
+| Verificación | Estado | Evidencia y pendiente |
+|---|---|---|
+| Requisitos | Completada | Retorno mediante los cuatro campos, tarjetas sin iniciales y acciones compactas en Consultar certificados. |
+| Análisis funcional | Completada | Se conservan filtros, selección, permisos, disponibilidad de acciones por estado y confirmaciones. |
+| Arquitectura | Completada | Ajuste de ERP web. Se reutilizan la respuesta de matrículas, la transición y la iconografía institucional. |
+| Implementación | Completada | Retorno inmediato con los filtros vigentes, tarjetas alineadas y acciones de 28 px. |
+| Verificación y pruebas | En progreso | Compilación, ocho pruebas focalizadas y Chrome de escritorio a 1440 px correctos. Pendiente aprobación definitiva del propietario. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#retorno-al-listado-y-acciones-compactas-de-certificados). |
+
+La aprobación definitiva del propietario sustituye la revisión pendiente del piloto. La verificación productiva se registra por separado con el inventario vivo, la versión aplicada y la configuración privada. [Registro de publicación](MEMORIA_TECNICA_SIAGIE.md#aprobación-definitiva-y-registro-de-la-publicación).

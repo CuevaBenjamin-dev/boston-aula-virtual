@@ -1,3 +1,4 @@
+import CertificadosTalleres from './CertificadosTalleres'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { erp, tokenCsrf } from '../../shared/api/erp'
@@ -456,12 +457,15 @@ function LibretasSiagie({ sesion }: { sesion: Sesion }) {
 }
 
 export function DocumentosModulo({ sesion }: { sesion: Sesion }) {
-  const [vista, setVista] = useState<'libretas' | 'firmas'>('libretas')
+  const [vista, setVista] = useState<'libretas' | 'firmas' | 'certificados'>('libretas')
   return <div className="per-pagina">
     <nav className="doc-navegacion" aria-label="Documentos">
       <button type="button" aria-pressed={vista === 'libretas'} onClick={() => setVista('libretas')}>Libretas SIAGIE</button>
       <button type="button" aria-pressed={vista === 'firmas'} onClick={() => setVista('firmas')}>Firmas y sellos</button>
+      <button type="button" aria-pressed={vista === 'certificados'} onClick={() => setVista('certificados')}>Certificados de talleres</button>
     </nav>
-    {vista === 'libretas' ? <LibretasSiagie sesion={sesion} /> : <FirmasDocumentales sesion={sesion} />}
+    {vista === 'libretas' && <LibretasSiagie sesion={sesion} />}
+    {vista === 'firmas' && <FirmasDocumentales sesion={sesion} />}
+    {vista === 'certificados' && <CertificadosTalleres sesion={sesion} />}
   </div>
 }

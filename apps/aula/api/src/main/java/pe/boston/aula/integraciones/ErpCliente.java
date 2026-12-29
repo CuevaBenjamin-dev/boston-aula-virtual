@@ -48,6 +48,14 @@ import org.springframework.stereotype.Component;
   }
   public byte[] documentoPropio(String credencial, UUID edicion) {
     String ruta="/api/erp/v1/integracion/documentos-propios";
+    return consultarDocumentoPropio(credencial,ruta,edicion);
+  }
+
+  public byte[] certificadoPropio(String credencial,UUID edicion) {
+    return consultarDocumentoPropio(credencial,"/api/erp/v1/integracion/documentos-propios/certificados",edicion);
+  }
+
+  private byte[] consultarDocumentoPropio(String credencial,String ruta,UUID edicion) {
     if (edicion!=null) ruta+="/"+edicion;
     HttpRequest solicitud=HttpRequest.newBuilder(URI.create(erpUrl+ruta)).timeout(Duration.ofSeconds(12))
       .header("Authorization","Bearer "+credencial).GET().build();
