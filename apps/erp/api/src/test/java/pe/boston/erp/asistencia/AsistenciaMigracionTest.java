@@ -37,7 +37,8 @@ class AsistenciaMigracionTest {
       db.update("INSERT INTO ast_excepciones(id,fecha,lectivo,motivo,actor_sub) VALUES(gen_random_uuid(),'2027-03-03',false,'Suspensión','coord')");
       });
 
-      var flyway=Flyway.configure().dataSource(origen).locations("classpath:db/migration").load();
+      var flyway=Flyway.configure().dataSource(origen).locations("classpath:db/migration")
+        .target(MigrationVersion.fromVersion("20")).load();
       assertEquals(3,flyway.migrate().migrationsExecuted);
       flyway.validate();
       assertEquals(20,db.queryForObject("SELECT max(version::integer) FROM flyway_schema_history",Integer.class));
@@ -51,6 +52,15 @@ class AsistenciaMigracionTest {
       assertEquals(2,db.queryForObject("SELECT count(*) FROM ast_borradores WHERE persona_id=?",Long.class,persona));
       db.update("UPDATE ast_adjuntos SET tamano=5000000 WHERE id=?",adjunto);
       assertEquals(5_000_000L,db.queryForObject("SELECT tamano FROM ast_adjuntos WHERE id=?",Long.class,adjunto));
+
+      var certificados=Flyway.configure().dataSource(origen).locations("classpath:db/migration")
+        .target(MigrationVersion.fromVersion("23")).load();
+      assertEquals(3,certificados.migrate().migrationsExecuted);
+      certificados.validate();
+      assertEquals(23,db.queryForObject("SELECT max(version::integer) FROM flyway_schema_history",Integer.class));
+      assertEquals("FALTA",db.queryForObject("SELECT marca FROM ast_registros WHERE id=?",String.class,registro));
+      assertEquals(5_000_000L,db.queryForObject("SELECT tamano FROM ast_adjuntos WHERE id=?",Long.class,adjunto));
+      assertEquals(2,db.queryForObject("SELECT count(*) FROM ast_borradores WHERE persona_id=?",Long.class,persona));
     }
   }
 }
