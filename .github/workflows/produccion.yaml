@@ -44,14 +44,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMPONENTE: ${{ inputs.componente }}
+          BASE_MANUAL: ${{ vars.BBS_BASE_MANUAL }}
         run: |
           set -euo pipefail
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             echo "componentes=$COMPONENTE" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/produccion.yaml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
-          base=${base:-4534cca42b34369cf3de8bce1c10eb4c627e63eb}
+          base=4534cca42b34369cf3de8bce1c10eb4c627e63eb
+          anteriores=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/produccion.yaml/runs?branch=main&event=push&status=success&per_page=25" --jq '.workflow_runs[] | [.id,.head_sha] | @tsv')
+          while IFS=$'\t' read -r ejecucion sha; do
+            [[ -n $ejecucion ]] || continue
+            aplicado=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ejecucion/jobs" --jq '[.jobs[].steps[] | select(.name == "Aplicar los digests autorizados en el VPS" and .conclusion == "success")] | length')
+            if [[ $aplicado == 1 ]]; then base=$sha; break; fi
+          done <<< "$anteriores"
+          if [[ -n $BASE_MANUAL ]]; then
+            [[ $BASE_MANUAL =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$BASE_MANUAL" "$GITHUB_SHA"
+            if git merge-base --is-ancestor "$base" "$BASE_MANUAL"; then base=$BASE_MANUAL; fi
+          fi
           git merge-base --is-ancestor "$base" "$GITHUB_SHA"
           cambios=$(git diff --name-only "$base" "$GITHUB_SHA")
           componentes=()
@@ -124,5 +135,10 @@ jobs:
           if [[ $SOLO_VERIFICAR == true ]]; then
             "${conexion[@]}" bbs-verificar
           else
-            "${conexion[@]}" sudo -n /opt/sistema-bbs/desplegar.sh "$autorizar" "$GITHUB_SHA" < "$RUNNER_TEMP/imagenes-bbs"
+            "${conexion[@]}" sudo -n /opt/sistema-bbs/desplegar.sh "$autorizar" "$GITHUB_SHA" \
+              < "$RUNNER_TEMP/imagenes-bbs" | tee "$tmp/despliegue"
+            esperados=$(cut -d' ' -f1 "$RUNNER_TEMP/imagenes-bbs")
+            recibidos=$(sed -n 's/^Componentes del manifiesto: //p' "$tmp/despliegue" | tr ' ' '\n')
+            [[ "$esperados" == "$recibidos" ]]
+            grep -Fx "Despliegue validado: $GITHUB_SHA" "$tmp/despliegue" >/dev/null
           fi

@@ -103,3 +103,5 @@ En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional.
 | Verificación y pruebas | En progreso | Compilación, ocho pruebas focalizadas y Chrome de escritorio a 1440 px correctos. Pendiente aprobación definitiva del propietario. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#retorno-al-listado-y-acciones-compactas-de-certificados). |
 
 La aprobación definitiva del propietario sustituye la revisión pendiente del piloto. La verificación productiva se registra por separado con el inventario vivo, la versión aplicada y la configuración privada. [Registro de publicación](MEMORIA_TECNICA_SIAGIE.md#aprobación-definitiva-y-registro-de-la-publicación).
+
+El esquema productivo V20 superó el ensayo aislado a V23 y se confirmó la instalación de las herramientas corregidas. La activación sigue pendiente de verificar el inventario vivo y el respaldo previo.
