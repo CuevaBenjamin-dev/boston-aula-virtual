@@ -5,10 +5,12 @@ cd /opt/sistema-bbs
 [[ $EUID == 0 ]] || exit 1
 bloqueo_heredado=no
 dejar_detenido=no
+conservar_anteriores=no
 for opcion in "$@"; do
   case "$opcion" in
     --bloqueo-heredado) bloqueo_heredado=yes ;;
     --dejar-detenido) dejar_detenido=yes ;;
+    --conservar-anteriores) conservar_anteriores=yes ;;
     *) echo "Opción de respaldo no reconocida."; exit 1 ;;
   esac
 done
@@ -40,8 +42,10 @@ tar -C privado -czf "$destino/configuracion-privada.tar.gz" custodia sistema.env
 cp version.env "$destino/version.env"
 ( cd "$destino"; sha256sum ./*.dump ./*.tar.gz version.env > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null )
 touch "$destino/verificado"
-while IFS= read -r -d '' manifiesto; do
-  copia=$(dirname "$manifiesto")
-  case "$copia" in privado/respaldos/[0-9]*T[0-9]*Z) rm -rf -- "$copia";; esac
-done < <(find privado/respaldos -mindepth 2 -maxdepth 2 -type f -name verificado -mtime +30 -print0)
+if [[ $conservar_anteriores == no ]]; then
+  while IFS= read -r -d '' manifiesto; do
+    copia=$(dirname "$manifiesto")
+    case "$copia" in privado/respaldos/[0-9]*T[0-9]*Z) rm -rf -- "$copia";; esac
+  done < <(find privado/respaldos -mindepth 2 -maxdepth 2 -type f -name verificado -mtime +30 -print0)
+fi
 printf 'Respaldo verificado: %s\n' "$destino"

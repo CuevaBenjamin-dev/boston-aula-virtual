@@ -449,3 +449,14 @@ El manifiesto de la ejecución de producción 51378079323 registró Identidad y 
 La auditoría del árbol vigente detectó avisos preexistentes de Vite, React Router y parse5. Los manifiestos y lockfiles web se actualizaron a versiones compatibles y ambas auditorías quedaron sin vulnerabilidades. La prueba general `IncorporacionSiagieTest.confirmaPorLoteYEnParaleloSinProyectarHistoriaYPermiteIngresoOrdinario` reproduce la misma aserción fallida que la CI del commit base `2381c78`, ejecución 51378079040. La prueba sigue activa y el flujo productivo de matrículas y cuentas conserva su implementación. Las pruebas focalizadas de certificados y libretas se ejecutan por separado.
 
 La ejecución 52569225771 se detuvo antes de publicar imágenes porque `AsistenciaMigracionTest` suponía que solo había tres versiones posteriores a V17. El ensayo ahora exige V18–V20 en la primera etapa y V21–V23 en una segunda. Conserva las comprobaciones previas y verifica después los hechos, borradores y adjuntos existentes. No se modificó el SQL aplicado.
+
+La versión de las imágenes es `60e2ca9a42cf24c605b28a6d61df0ef071ccd6b6`. [Publicación y manifiesto inmutable](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52569715368).
+
+| Componente | Digest publicado |
+|---|---|
+| ERP API | `sha256:f24f5e6710ac0e1f5000f7736fb9bed51dd9e2443b4b278ae6b8a3d87df12f46` |
+| Aula API | `sha256:e03b832de59e2b3968767db24e450de008507283cf29fea020087ccdd909a518` |
+| ERP Web | `sha256:7ec0839a80055245b532ee73dbb6c5f89a7850e57784c067c0262a7a3d1df699` |
+| Aula Web | `sha256:068e43d339eefdaac68eed8801b37362d6b1735336520af9607eb2f4356ca927` |
+
+La publicación del manifiesto mantiene pendiente la activación del VPS. El inventario privado, el respaldo y la instalación del desplegador corregido requieren sudo interactivo. Los tres servicios respondieron por HTTPS antes del corte. En el piloto con las dependencias actualizadas se verificó en Chrome a 1440 px el PDF propio en Aula, su descarga privada, la denegación a otra cuenta y el rechazo anónimo. También pasaron 38 pruebas de ERP Web, tres de Aula Web, 36 de Aula API y 18 de Identidad.

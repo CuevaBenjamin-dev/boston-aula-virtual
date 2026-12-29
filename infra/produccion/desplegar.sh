@@ -72,7 +72,7 @@ printf 'Componentes del manifiesto: %s\n' "${elegidos[*]}"
 "${compose[@]}" --env-file "$trabajo/propuesta.env" config --quiet
 if [[ $migracion == yes ]]; then
   [[ $permitir_migraciones == yes ]] || { echo 'Autoriza las migraciones para continuar.'; exit 1; }
-  ./respaldar.sh --bloqueo-heredado
+  ./respaldar.sh --bloqueo-heredado --conservar-anteriores
 fi
 mkdir -p privado/versiones
 cp "$trabajo/anterior.env" "privado/versiones/$(date -u +%Y%m%dT%H%M%SZ).env"
