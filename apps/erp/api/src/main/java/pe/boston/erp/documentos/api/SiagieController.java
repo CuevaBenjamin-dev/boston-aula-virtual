@@ -44,8 +44,6 @@ public class SiagieController {
   @PutMapping("/configuracion-incorporacion")
   public ResponseEntity<Configuracion> configurar(@RequestBody Configuracion datos, Authentication auth) {
     String responsable=actor(auth);
-    if (AccesoErp.coordinacion(auth))
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Solo Dirección puede cambiar la configuración");
     return privado(HttpStatus.OK, incorporacion.configurar(responsable,datos.habilitado()));
   }
 
@@ -83,7 +81,7 @@ public class SiagieController {
 
   @GetMapping
   public ResponseEntity<java.util.List<LotesSiagie.Resumen>> recientes(Authentication auth) {
-    return privado(HttpStatus.OK, lotes.recientes(actor(auth),!AccesoErp.coordinacion(auth)));
+    return privado(HttpStatus.OK, lotes.recientes(actor(auth)));
   }
 
   @GetMapping("/{id}")
@@ -115,7 +113,7 @@ public class SiagieController {
   }
 
   private String responsable(Authentication auth,UUID id) {
-    return lotes.responsable(actor(auth),id,!AccesoErp.coordinacion(auth));
+    return lotes.propietarioVisible(actor(auth),id);
   }
 
   private static <T> ResponseEntity<T> privado(HttpStatus estado, T dato) {

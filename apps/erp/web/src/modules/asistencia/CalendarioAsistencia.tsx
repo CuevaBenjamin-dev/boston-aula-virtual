@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {erp} from '../../shared/api/erp'
-import type {Sesion} from '../../shared/api/sesion'
+import {gestionaErp,type Sesion} from '../../shared/api/sesion'
 
 type Calendario={anio:number;inicio:string;fin:string;diasSemana:number[];habilitadoDesde:string;recordatorioHora:string;version:number}
 type Excepcion={id:string;fecha:string;seccion_id:string|null;lectivo:boolean;motivo:string;actor_sub:string;decidido_en:string;orden:number}
@@ -23,8 +23,8 @@ export function CalendarioAsistencia({sesion,anio,secciones}:{sesion:Sesion;anio
   const [fechaPendiente,setFechaPendiente]=useState<Pendiente<ImpactoFecha>|null>(null)
   const [hora,setHora]=useState('16:00'),[ocupado,setOcupado]=useState(false),[cargando,setCargando]=useState(true)
   const [error,setError]=useState(''),[aviso,setAviso]=useState('')
-  const coordinacion=sesion.rol==='COORDINACION'
-  const baseEditable=coordinacion&&anio===Number(fechaLima().slice(0,4))
+  const gestiona=gestionaErp(sesion)
+  const baseEditable=gestiona&&anio===Number(fechaLima().slice(0,4))
   const firmaBase=JSON.stringify([anio,inicio,fin,[...dias].sort()])
   const ids=alcance==='colegio'?[]:[...seleccionadas].sort()
   const firmaFecha=JSON.stringify([fecha,lectivo,ids])
@@ -128,7 +128,7 @@ export function CalendarioAsistencia({sesion,anio,secciones}:{sesion:Sesion;anio
     {cal&&<p className="ast-cal-nota">La base indica la planificación semanal; las decisiones de fecha pueden cambiar el estado efectivo por sección.</p>}
 
     <div className="ast-cal-bloque"><h3>{cal?'Editar calendario base':'Habilitar calendario anual'}</h3>
-      {cal&&!baseEditable&&<p>La edición de la base corresponde a Coordinación durante el año escolar vigente. Puedes consultar su configuración.</p>}
+      {cal&&!baseEditable&&<p>La edición de la base está disponible durante el año escolar vigente. Puedes consultar su configuración.</p>}
       <div className="ast-filtros"><label>Inicio lectivo<input type="date" value={inicio} disabled={!!cal&&!baseEditable||ocupado} onChange={e=>cambiarBase(()=>setInicio(e.target.value))}/></label>
         <label>Fin lectivo<input type="date" value={fin} disabled={!!cal&&!baseEditable||ocupado} onChange={e=>cambiarBase(()=>setFin(e.target.value))}/></label></div>
       <fieldset className="ast-cal-opciones" disabled={!!cal&&!baseEditable||ocupado}><legend>Días lectivos de la semana</legend><div>{diasNombre.map((nombre,i)=><label key={nombre}><input type="checkbox" checked={dias.includes(i+1)} onChange={()=>alternarDia(i+1)}/>{nombre}</label>)}</div></fieldset>
@@ -137,18 +137,18 @@ export function CalendarioAsistencia({sesion,anio,secciones}:{sesion:Sesion;anio
     </div>
 
     {cal&&<div className="ast-cal-bloque"><h3>Declarar o reabrir una fecha</h3>
-      <div className="ast-filtros"><label>Fecha<input type="date" value={fecha} min={cal.habilitadoDesde} max={cal.fin} disabled={!coordinacion||ocupado} onChange={e=>elegirFecha(e.target.value)}/></label>
-        <label>Decisión<select value={lectivo?'lectivo':'no-lectivo'} disabled={!coordinacion||ocupado} onChange={e=>cambiarFecha(()=>setLectivo(e.target.value==='lectivo'))}><option value="no-lectivo">Declarar no lectiva</option><option value="lectivo">Reabrir como lectiva</option></select></label></div>
-      <fieldset className="ast-cal-opciones" disabled={!coordinacion||ocupado}><legend>Alcance</legend><div><label><input type="radio" name="alcance-calendario" checked={alcance==='colegio'} onChange={()=>cambiarFecha(()=>setAlcance('colegio'))}/>Todo el colegio</label>
+      <div className="ast-filtros"><label>Fecha<input type="date" value={fecha} min={cal.habilitadoDesde} max={cal.fin} disabled={!gestiona||ocupado} onChange={e=>elegirFecha(e.target.value)}/></label>
+        <label>Decisión<select value={lectivo?'lectivo':'no-lectivo'} disabled={!gestiona||ocupado} onChange={e=>cambiarFecha(()=>setLectivo(e.target.value==='lectivo'))}><option value="no-lectivo">Declarar no lectiva</option><option value="lectivo">Reabrir como lectiva</option></select></label></div>
+      <fieldset className="ast-cal-opciones" disabled={!gestiona||ocupado}><legend>Alcance</legend><div><label><input type="radio" name="alcance-calendario" checked={alcance==='colegio'} onChange={()=>cambiarFecha(()=>setAlcance('colegio'))}/>Todo el colegio</label>
         <label><input type="radio" name="alcance-calendario" checked={alcance==='secciones'} onChange={()=>cambiarFecha(()=>setAlcance('secciones'))}/>Elegir secciones</label></div></fieldset>
-      {alcance==='secciones'&&<fieldset className="ast-cal-opciones" disabled={!coordinacion||ocupado}><legend>Secciones afectadas</legend><div>{secciones.map(s=><label key={s.id}><input type="checkbox" checked={seleccionadas.includes(s.id)} onChange={()=>cambiarFecha(()=>setSeleccionadas(actual=>actual.includes(s.id)?actual.filter(id=>id!==s.id):[...actual,s.id]))}/>{s.nivel} {s.grado}° {s.nombre}</label>)}</div></fieldset>}
+      {alcance==='secciones'&&<fieldset className="ast-cal-opciones" disabled={!gestiona||ocupado}><legend>Secciones afectadas</legend><div>{secciones.map(s=><label key={s.id}><input type="checkbox" checked={seleccionadas.includes(s.id)} onChange={()=>cambiarFecha(()=>setSeleccionadas(actual=>actual.includes(s.id)?actual.filter(id=>id!==s.id):[...actual,s.id]))}/>{s.nivel} {s.grado}° {s.nombre}</label>)}</div></fieldset>}
       {fechaPendiente?.firma===firmaFecha&&<div className="ast-cal-impacto" role="status">
         {lectivo?<><strong>{fechaPendiente.impacto.registrosRecuperables} asistencias y {fechaPendiente.impacto.justificacionesRecuperables} justificaciones pueden recuperarse.</strong><label className="ast-cal-check"><input type="checkbox" checked={recuperar} onChange={e=>setRecuperar(e.target.checked)}/>Recuperar las asistencias anteriores</label></>
           :<strong>{fechaPendiente.impacto.registrosAInvalidar} asistencias se invalidarán; su historial permanecerá.</strong>}
         <label>Motivo obligatorio<input value={motivoFecha} onChange={e=>setMotivoFecha(e.target.value)}/></label></div>}
-      {coordinacion&&<div className="ast-acciones"><button type="button" disabled={ocupado||!fecha||fecha<cal.habilitadoDesde||fecha>cal.fin||alcance==='secciones'&&!seleccionadas.length} onClick={()=>void guardarFecha()}>Guardar cambios</button></div>}
+      {gestiona&&<div className="ast-acciones"><button type="button" disabled={ocupado||!fecha||fecha<cal.habilitadoDesde||fecha>cal.fin||alcance==='secciones'&&!seleccionadas.length} onClick={()=>void guardarFecha()}>Guardar cambios</button></div>}
       {fecha&&<div className="ast-cal-decisiones"><h4>Decisiones para {fecha}</h4>{excepciones.filter(e=>e.fecha===fecha).length?excepciones.filter(e=>e.fecha===fecha).map(e=><p key={e.id}>{e.lectivo?'Lectiva':'No lectiva'} · {e.seccion_id?secciones.find(s=>s.id===e.seccion_id)?.nombre??'Sección':'Todo el colegio'} · {e.motivo||'Sin motivo requerido'}<small> · {e.actor_sub} · {new Date(e.decidido_en).toLocaleString('es-PE',{timeZone:'America/Lima'})}</small></p>):<p>Sin decisiones particulares para esta fecha.</p>}</div>}
     </div>}
-    {cal&&coordinacion&&<div className="ast-cal-bloque"><h3>Recordatorio</h3><div className="ast-filtros"><label>Hora de recordatorio<input type="time" value={hora} onChange={e=>setHora(e.target.value)}/></label><button type="button" disabled={ocupado||hora===cal.recordatorioHora.slice(0,5)} onClick={()=>void cambiarHora()}>Actualizar hora</button></div></div>}
+    {cal&&gestiona&&<div className="ast-cal-bloque"><h3>Recordatorio</h3><div className="ast-filtros"><label>Hora de recordatorio<input type="time" value={hora} onChange={e=>setHora(e.target.value)}/></label><button type="button" disabled={ocupado||hora===cal.recordatorioHora.slice(0,5)} onClick={()=>void cambiarHora()}>Actualizar hora</button></div></div>}
   </div>
 }

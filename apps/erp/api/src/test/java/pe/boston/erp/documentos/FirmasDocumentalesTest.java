@@ -159,10 +159,10 @@ class FirmasDocumentalesTest {
   @Test void direccionInstitucionalSeRegistraUnaVezSinFichaYConservaAutorizacionPorVersion() throws Exception {
     long personas=conteo("per_personas"), matriculas=conteo("mat_matriculas"), provisionales=conteo("doc_siagie_tutores");
     var datos=Map.of("origen","INSTITUCIONAL");
-    postJson("/titulares",datos,"COORDINACION").andExpect(status().isForbidden());
+    postJson("/titulares",datos,"ADMINISTRADOR").andExpect(status().isForbidden());
     postJson("/titulares",Map.of("origen","INSTITUCIONAL","nombre","Nombre ficticio"),"DIRECCION")
       .andExpect(status().isBadRequest());
-    JsonNode titular=respuesta(postJson("/titulares",datos,"DIRECCION"));
+    JsonNode titular=respuesta(postJson("/titulares",datos,"COORDINACION"));
     UUID direccion=id(titular,"id");
     assertEquals("Dirección institucional",titular.path("nombre").asText());
     assertTrue(titular.path("referencia").isNull());
@@ -177,8 +177,10 @@ class FirmasDocumentalesTest {
     JsonNode imagen=respuesta(imagen(direccion,"COMBINADA","Imagen institucional",png(8,true)));
     UUID primera=id(imagen.path("version"),"id");
     autorizar(primera,"DIRECCION","TUTORIA",tutoria,2034,"01-01","12-31").andExpect(status().isBadRequest());
-    autorizar(primera,"COORDINACION","DIRECCION",null,2034,"01-01","12-31").andExpect(status().isForbidden());
-    respuesta(autorizar(primera,"DIRECCION","DIRECCION",null,2034,"01-01","12-31"));
+    var autorizacion=respuesta(autorizar(primera,"COORDINACION","DIRECCION",null,2034,"01-01","12-31"));
+    assertEquals("prueba-COORDINACION",db.queryForObject("""
+        SELECT actor_sub FROM doc_firmas_eventos WHERE recurso_id=? AND accion='USO_AUTORIZADO'
+        """,String.class,id(autorizacion,"id")));
     assertNotEquals(primera,id(respuesta(version(id(imagen,"firmaId"),png(9,true))),"id"));
     assertEquals(List.of(new UsoFirmas.Uso(primera,"COMBINADA")),
         uso.resolver("LIBRETA_SIAGIE","DIRECCION",LocalDate.parse("2034-12-31"),"SECUNDARIA",1,"A"));

@@ -31,7 +31,7 @@ public class AsistenciaErpController {
   private final AsistenciaService ast;
   public AsistenciaErpController(AsistenciaService ast) { this.ast=ast; }
   private AsistenciaService.Actor actor(Authentication a) {
-    return new AsistenciaService.Actor(AccesoErp.actor(a),AccesoErp.coordinacion(a)?"COORDINACION":"DIRECCION",null);
+    return new AsistenciaService.Actor(AccesoErp.actor(a),AccesoErp.rol(a),null);
   }
   @GetMapping("/calendario/{anio}") public ResponseEntity<?> calendario(@PathVariable int anio,Authentication a) {
     actor(a);
@@ -120,7 +120,7 @@ public AsistenciaService.Calendario calendario(
     actor(a);return ast.pendientes(anio);
   }
   @GetMapping("/justificaciones/conteo") public ResponseEntity<List<AsistenciaService.ConteoJustificaciones>> conteoJustificaciones(Authentication a) {
-    if (!AccesoErp.coordinacion(a)) throw new org.springframework.security.access.AccessDeniedException("Solo Coordinación puede consultar su contador de trabajo");
+    actor(a);
     return ResponseEntity.ok().header("Cache-Control","no-store").body(ast.conteoJustificaciones());
   }
   @GetMapping("/justificaciones") public List<AsistenciaService.Justificacion> justificaciones(

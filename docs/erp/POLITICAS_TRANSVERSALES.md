@@ -6,10 +6,10 @@ Estas políticas operativas reflejan decisiones del responsable funcional recibi
 |---|---|
 | API | El prefijo oficial es `/api/erp/v1`. No se conservan los contratos anteriores. |
 | Módulos | Personas, Oferta académica, Matrículas, Asignaciones docentes, Asistencia, Documentos y Atención institucional. |
-| Permisos | Solo Dirección y Coordinación Académica tienen rol ERP. La API verifica el rol obtenido de Identidad; una condición personal no eleva permisos. No existe rol Administración ERP. |
+| Permisos | Desde el 29/12/2026, Dirección y Coordinación Académica tienen las mismas facultades operativas en todos los módulos del ERP. La API conserva el rol OIDC y el sujeto original. Una condición personal no eleva permisos. Gestión de cuentas sigue reservada a ADMINISTRADOR, con el acceso compartido a solicitudes familiares vigente. |
 | Solicitud de cuentas | Dirección y Coordinación Académica pueden solicitar cuentas de Aula mediante contratos de Identidad; la emisión remota sigue pendiente de integración. |
 | Persona y cuenta | Una persona puede existir institucionalmente sin una cuenta de acceso. |
-| Acceso al ERP | Solo Dirección y Coordinación Académica. Docentes y estudiantes usan Aula; apoderados no tienen cuenta autónoma en el MVP. |
+| Acceso al ERP | El ERP operativo corresponde a Dirección y Coordinación Académica. Administración tiene su área acotada. Docentes y estudiantes usan Aula. |
 | Condiciones y roles | Las condiciones institucionales de una persona no equivalen a roles de seguridad ni conceden por sí mismas permisos de acceso. |
 | Suspensión | Una cuenta suspendida no tiene acceso operativo y conserva su historial. |
 | Matriz de permisos | Su futura interfaz será clara, accesible y enfocada en la experiencia del usuario. |

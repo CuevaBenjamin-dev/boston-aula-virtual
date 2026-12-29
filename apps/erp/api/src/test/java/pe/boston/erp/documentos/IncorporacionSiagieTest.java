@@ -109,7 +109,12 @@ class IncorporacionSiagieTest {
     clientes.saveAuthorizedClient(new OAuth2AuthorizedClient(registros.findByRegistrationId("boston-erp"),
         administrador.getName(),token),administrador);
     mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
-    mvc.perform(get(ruta).with(authentication(actor(ACTOR,"COORDINACION")))).andExpect(status().isForbidden());
+    for (String rol:List.of("DIRECCION","COORDINACION")) {
+      var gestor=authentication(actor("gestor-"+rol,rol));
+      mvc.perform(get(ruta).with(gestor)).andExpect(status().isForbidden());
+      mvc.perform(get("/api/erp/v1/sesion").with(gestor))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.rol").value(rol)).andExpect(jsonPath("$.autenticado").value(true));
+    }
     mvc.perform(get(ruta).with(authentication(administrador))).andExpect(status().isOk())
       .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.cuentas").isArray());
     mvc.perform(get("/api/erp/v1/resumen").with(authentication(administrador))).andExpect(status().isForbidden());
@@ -341,8 +346,12 @@ class IncorporacionSiagieTest {
         """,plantilla,CertificadoTallerPdf.huella(modelo),modelo.length,CertificadoTallerPdf.huella(firma),firma.length);
     objetos.put("modelos/"+plantilla+".pdf",modelo);
     objetos.put("firmas/"+plantilla+".png",firma);
-    mvc.perform(multipart(ruta+"/plantilla").file("modelo",modelo).file("firma",firma).with(coordinacion).with(csrf()))
-        .andExpect(status().isForbidden());
+    for (String rol:List.of("DIRECCION","COORDINACION","ADMINISTRADOR")) {
+      var solicitud=multipart(ruta+"/plantilla").file("modelo",modelo).file("firma",firma)
+          .with(authentication(actor("gestor-"+rol,rol))).with(csrf());
+      // El PDF sintético alcanza la validación del original solo para los dos gestores.
+      mvc.perform(solicitud).andExpect("ADMINISTRADOR".equals(rol)?status().isForbidden():status().isBadRequest());
+    }
 
     var lote=Map.of("anio",2026,"inscripciones",List.of(Map.of("matricula",matricula,"taller",ajedrez.id()),
         Map.of("matricula",matricula,"taller",ajedrez.id()),Map.of("matricula",matricula,"taller",frances.id())));
@@ -528,8 +537,7 @@ class IncorporacionSiagieTest {
     mvc.perform(post(ruta+"/incorporar").with(authentication(actor(ACTOR,"ESTUDIANTE"))).with(csrf()))
         .andExpect(status().isForbidden());
     mvc.perform(put(RUTA+"/configuracion-incorporacion").with(coord).with(csrf())
-        .contentType(MediaType.APPLICATION_JSON).content("{\"habilitado\":false}")).andExpect(status().isForbidden());
-    configurar(false);
+        .contentType(MediaType.APPLICATION_JSON).content("{\"habilitado\":false}")).andExpect(status().isOk());
     mvc.perform(post(ruta+"/incorporar").with(coord).with(csrf())).andExpect(status().isConflict());
     assertEquals(0,contar("SELECT count(*) FROM doc_siagie_incorporaciones WHERE lote_id=?",lote));
     configurar(true);

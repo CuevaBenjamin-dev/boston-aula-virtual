@@ -94,7 +94,7 @@ public class PublicacionSiagieController {
   }
 
   private String propietario(UUID lote,Authentication auth) {
-    return lotes.responsable(actor(auth),lote,!AccesoErp.coordinacion(auth));
+    return lotes.propietarioVisible(actor(auth),lote);
   }
   private static String actor(Authentication auth) {
     try { return AccesoErp.actor(auth); }

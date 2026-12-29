@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { erp } from '../../shared/api/erp'
-import type { Sesion } from '../../shared/api/sesion'
+import { gestionaErp, type Sesion } from '../../shared/api/sesion'
 
 export type Ambito = { anio: number; nivel: string; grado: number; seccion: string }
 export type SolicitudLote = {
@@ -28,7 +28,6 @@ export const estadoLibreta = (estado: string) => etiquetas[estado] ?? estado
 const ambitoTexto = (a: Ambito) => [a.anio, a.nivel === 'PRIMARIA' ? 'Primaria' : 'Secundaria',
   a.grado + '.º ' + (a.seccion || '· Todas las secciones')].join(' · ')
 const esperaReanudacion = (estado: string) => ['TUTOR', 'FIRMAS', 'CUENTAS', 'GEOMETRIA', 'REVISION', 'ERROR'].includes(estado)
-const puedeConfirmarTutor = (sesion: Sesion) => sesion.rol === 'DIRECCION' || sesion.rol === 'COORDINACION'
 
 export function CamposCarga({ ocupado }: { ocupado: boolean }) {
   const [organizada, setOrganizada] = useState(false)
@@ -101,7 +100,7 @@ export function useAvances(base: string | undefined, sesion: Sesion) {
 export function useTutoriasPendientes(base: string | undefined, sesion: Sesion, avances?: Avance[]) {
   const pendientes = avances?.filter(a => ['TUTOR', 'FIRMAS'].includes(a.estado))
     .map(a => a.posicion + ':' + a.estado).join(',')
-  const ruta = base && pendientes && puedeConfirmarTutor(sesion) ? base + '/tutorias-pendientes' : undefined
+  const ruta = base && pendientes && gestionaErp(sesion) ? base + '/tutorias-pendientes' : undefined
   const [resultado, setResultado] = useState<{ ruta: string; pendientes: string; datos: TutoriaPendiente[]; error?: string }>()
   useEffect(() => {
     if (!ruta || !pendientes) return
@@ -227,7 +226,7 @@ export function DetalleProceso({ base, sesion, avance, zonaTutor, zonaDireccion,
   const version = avance.edicion?.id
   useEffect(() => {
     let vigente = true
-    if (!tutoriaEnResumen && ['TUTOR', 'FIRMAS'].includes(avance.estado) && puedeConfirmarTutor(sesion)) {
+    if (!tutoriaEnResumen && ['TUTOR', 'FIRMAS'].includes(avance.estado) && gestionaErp(sesion)) {
       erp<Candidato | undefined>(ruta + '/tutor', sesion)
         .then(datos => { if (vigente) setCandidato(datos) })
         .catch(e => { if (vigente) setError(String(e)) })

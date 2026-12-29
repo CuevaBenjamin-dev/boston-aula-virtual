@@ -41,7 +41,7 @@ it('registra una imagen pendiente y consulta sus versiones por la ruta privada',
 
   render(<FirmasDocumentales sesion={sesion} />)
   fireEvent.click(screen.getByRole('button', { name: 'Nuevo titular' }))
-  expect(screen.queryByRole('option', { name: 'Dirección institucional' })).toBeNull()
+  expect(screen.getByRole('option', { name: 'Dirección institucional' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Tipo de titular'), { target: { value: 'PENDIENTE' } })
   fireEvent.change(screen.getByLabelText('Nombre para conciliar'), { target: { value: 'Tutor Sintético' } })
   fireEvent.click(screen.getByRole('button', { name: 'Registrar titular' }))
@@ -89,7 +89,7 @@ it('registra Dirección institucional sin pedir ficha y la excluye de las tutor�
   expect((screen.getByRole('button', { name: 'Guardar tutoría' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
-it('muestra a Coordinación la autorización SIAGIE únicamente para tutorías', async () => {
+it.each(['DIRECCION', 'COORDINACION'])('permite a %s autorizar firmas institucionales y de tutoría', async (rol) => {
   const titulares = [
     { id: 'tutora', nombre: 'Tutora de prueba', origen: 'PROVISIONAL' },
     { id: 'direccion', nombre: 'Dirección institucional', origen: 'INSTITUCIONAL' },
@@ -103,20 +103,20 @@ it('muestra a Coordinación la autorización SIAGIE únicamente para tutorías',
     if (ruta.endsWith('/autorizaciones')) return respuesta([])
     throw new Error('Ruta inesperada')
   }))
-  render(<FirmasDocumentales sesion={sesion} />)
+  render(<FirmasDocumentales sesion={{ ...sesion, rol }} />)
   await screen.findByRole('option', { name: /Tutora de prueba/ })
   const titular = screen.getByLabelText('Titular registrado')
   fireEvent.change(titular, { target: { value: 'tutora' } })
   await screen.findByRole('option', { name: 'Firma · Ensayo' })
   fireEvent.change(screen.getByLabelText('Serie de imagen'), { target: { value: 'tutora' } })
   fireEvent.change(await screen.findByLabelText('Versiones conservadas'), { target: { value: 'tutora-v1' } })
-  expect((screen.getByLabelText('Función') as HTMLSelectElement).value).toBe('TUTORIA')
-  expect((screen.getByLabelText('Tipo documental') as HTMLInputElement).readOnly).toBe(true)
-  expect(screen.queryByRole('option', { name: 'Dirección' })).toBeNull()
+  expect((screen.getByLabelText('Función') as HTMLSelectElement).value).toBe('DIRECCION')
+  expect((screen.getByLabelText('Tipo documental') as HTMLInputElement).readOnly).toBe(false)
+  expect(screen.getByRole('option', { name: 'Tutoría' })).toBeTruthy()
   fireEvent.change(titular, { target: { value: 'direccion' } })
   await screen.findByRole('option', { name: 'Firma · Ensayo' })
   fireEvent.change(screen.getByLabelText('Serie de imagen'), { target: { value: 'direccion' } })
   fireEvent.change(await screen.findByLabelText('Versiones conservadas'), { target: { value: 'direccion-v1' } })
   await screen.findByText('Todavía no hay autorizaciones para esta versión.')
-  expect(screen.queryByRole('button', { name: 'Autorizar uso de esta versión' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Autorizar uso de esta versión' })).toBeTruthy()
 })

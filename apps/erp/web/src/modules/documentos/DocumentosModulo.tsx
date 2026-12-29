@@ -2,7 +2,7 @@ import CertificadosTalleres from './CertificadosTalleres'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { erp, tokenCsrf } from '../../shared/api/erp'
-import type { Sesion } from '../../shared/api/sesion'
+import { gestionaErp, type Sesion } from '../../shared/api/sesion'
 import { FirmasDocumentales } from './FirmasDocumentales'
 import { CamposCarga, DetalleProceso, ResumenProceso, estadoLibreta, opcionesLote, useAvances, useTutoriasPendientes } from './ProcesamientoSiagie'
 import './documentos.css'
@@ -349,7 +349,7 @@ function LibretasSiagie({ sesion }: { sesion: Sesion }) {
         <span>{configuracion.habilitado ? 'Habilitada' : 'Deshabilitada'}</span>
       </div>
       <p className="per-texto">Registro histórico para el expediente documental. Las cuentas nuevas requieren activación segura.</p>
-      {sesion.rol === 'DIRECCION' && <div className="per-acciones">
+      {gestionaErp(sesion) && <div className="per-acciones">
         <button type="button" disabled={ocupado} onClick={() => void cambiarConfiguracion()}>
           {configuracion.habilitado ? 'Deshabilitar incorporación' : 'Habilitar incorporación'}
         </button>

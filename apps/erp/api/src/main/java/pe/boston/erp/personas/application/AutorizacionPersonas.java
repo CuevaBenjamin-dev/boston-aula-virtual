@@ -6,6 +6,7 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.stereotype.Component;
 import pe.boston.erp.personas.api.PersonaDto.Capacidades;
+import pe.boston.erp.plataforma.AccesoErp;
 
 /** El ERP solo admite Dirección y Coordinación; las condiciones personales no otorgan roles. */
 @Component
@@ -16,7 +17,7 @@ public class AutorizacionPersonas {
     if (!(autenticacion instanceof OAuth2AuthenticationToken token)
         || !(token.getPrincipal() instanceof OidcUser oidc)) throw new AccesoDenegado();
     String rol = oidc.getClaimAsString("tipo");
-    if (!"DIRECCION".equals(rol) && !"COORDINACION".equals(rol)) throw new AccesoDenegado();
+    if (!AccesoErp.gestionaErp(rol)) throw new AccesoDenegado();
     String ambito = oidc.getClaimAsString("personas_ambito");
     UUID referencia = null;
     try { referencia = UUID.fromString(oidc.getClaimAsString("referencia_erp")); }
@@ -24,16 +25,8 @@ public class AutorizacionPersonas {
     return new Actor(oidc.getSubject(), rol, ambito, referencia);
   }
 
-  public boolean direccion(Actor actor) {
-    return "DIRECCION".equals(actor.rol());
-  }
-
-  public boolean coordinacionConAmbito(Actor actor) {
-    return "COORDINACION".equals(actor.rol());
-  }
-
   public void registrar(Actor actor) {
-    if (!direccion(actor) && !"COORDINACION".equals(actor.rol())) throw new AccesoDenegado();
+    gestionar(actor);
   }
 
   public void eliminarRegistroIncorrecto(Actor actor) {
@@ -41,11 +34,11 @@ public class AutorizacionPersonas {
   }
 
   public void consultar(Actor actor, UUID persona) {
-    if (!direccion(actor) && !coordinacionConAmbito(actor)) throw new AccesoDenegado();
+    gestionar(actor);
   }
 
   public void gestionar(Actor actor) {
-    if (!direccion(actor) && !coordinacionConAmbito(actor)) throw new AccesoDenegado();
+    if (!AccesoErp.gestionaErp(actor.rol())) throw new AccesoDenegado();
   }
 
   public void identidad(Actor actor) {
@@ -53,11 +46,11 @@ public class AutorizacionPersonas {
   }
 
   public void contacto(Actor actor, UUID persona) {
-    if (!direccion(actor) && !coordinacionConAmbito(actor)) throw new AccesoDenegado();
+    gestionar(actor);
   }
 
   public Capacidades capacidades(Actor actor) {
-    boolean gestor = direccion(actor) || coordinacionConAmbito(actor);
+    boolean gestor = AccesoErp.gestionaErp(actor.rol());
     return new Capacidades(gestor,gestor,gestor,gestor,gestor,gestor,gestor,false,null);
   }
 

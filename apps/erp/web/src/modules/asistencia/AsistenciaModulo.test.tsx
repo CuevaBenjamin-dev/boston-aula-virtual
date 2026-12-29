@@ -19,7 +19,7 @@ beforeEach(()=>{document.cookie='XSRF-TOKEN=csrf-test'})
 afterEach(()=>{cleanup();vi.unstubAllGlobals()})
 
 describe('Asistencia ERP',()=>{
-  it('deja a Dirección consultar sin ofrecer resolución y filtra en el servidor',async()=>{
+  it.each(['DIRECCION','COORDINACION'] as const)('permite a %s gestionar solicitudes y filtra en el servidor',async(rol)=>{
     const fetchMock=vi.fn((entrada:RequestInfo|URL)=>{
       const ruta=String(entrada)
       if(ruta.includes('/oferta/anios'))return respuesta([2026])
@@ -28,11 +28,11 @@ describe('Asistencia ERP',()=>{
       if(ruta.includes('/asistencia/justificaciones/pagina'))return respuesta({resultados:[{id:'j-1',registroId:'r-1',estudianteId:estudiante,nombre:'Sofía Rojas',marca:'FALTA',fecha:'2026-11-20',estado:'EN_REVISION',motivo:'Consulta',version:1,comentario:null}],total:1,pagina:1,tamano:25})
       throw new Error(`Ruta inesperada: ${ruta}`)
     })
-    vi.stubGlobal('fetch',fetchMock);abrir('DIRECCION')
-    await userEvent.click(screen.getByRole('button',{name:'Justificaciones'}))
+    vi.stubGlobal('fetch',fetchMock);abrir(rol)
+    await userEvent.click(screen.getByRole('button',{name:/^Justificaciones/}))
     await screen.findByText('Sofía Rojas')
-    expect(screen.queryByRole('button',{name:'Aprobar'})).toBeNull()
-    expect(screen.queryByRole('button',{name:'Rechazar'})).toBeNull()
+    expect(screen.getByRole('button',{name:'Aprobar'})).toBeTruthy()
+    expect(screen.getByRole('button',{name:'Rechazar'})).toBeTruthy()
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Sección'}),seccion)
     await waitFor(()=>expect(fetchMock.mock.calls.some(([ruta])=>String(ruta).includes(`seccionId=${seccion}`))).toBe(true))
   })

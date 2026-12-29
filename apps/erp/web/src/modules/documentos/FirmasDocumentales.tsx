@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { erp, tokenCsrf } from '../../shared/api/erp'
-import type { Sesion } from '../../shared/api/sesion'
+import { gestionaErp, type Sesion } from '../../shared/api/sesion'
 
 const base = '/documentos/firmas'
 const anioActual = new Date().getFullYear()
@@ -45,7 +45,7 @@ function BuscarIdentidad({ sesion, aceptar, permitirPendiente, ocupado }: {
   const [elegida, setElegida] = useState<Identidad>()
   const [modo, setModo] = useState('FICHA')
   const [pendiente, setPendiente] = useState('')
-  const institucional = permitirPendiente && sesion.rol === 'DIRECCION' && modo === 'INSTITUCIONAL'
+  const institucional = permitirPendiente && gestionaErp(sesion) && modo === 'INSTITUCIONAL'
   const consulta = usarConsulta<Identidad[]>(modo === 'FICHA' && termino.length >= 2 && !elegida
     ? '/identidades?' + new URLSearchParams({ buscar: termino }) : null, sesion)
   useEffect(() => {
@@ -63,7 +63,7 @@ function BuscarIdentidad({ sesion, aceptar, permitirPendiente, ocupado }: {
       <select value={modo} onChange={e => setModo(e.target.value)}>
         <option value="FICHA">Persona o tutor provisional del ERP</option>
         <option value="PENDIENTE">Pendiente de conciliación</option>
-        {sesion.rol === 'DIRECCION' && <option value="INSTITUCIONAL">Dirección institucional</option>}
+        {gestionaErp(sesion) && <option value="INSTITUCIONAL">Dirección institucional</option>}
       </select>
     </label>}
     {modo === 'PENDIENTE' ? <label className="per-campo">Nombre para conciliar
@@ -117,11 +117,10 @@ function FormularioImagen({ nueva, guardar, ocupado }: { nueva: boolean; guardar
 function Autorizaciones({ sesion, titular, version, revision, operar, ocupado }: {
   sesion: Sesion; titular: Titular; version: Version; revision: number; operar: Operar; ocupado: boolean
 }) {
-  const direccion = sesion.rol === 'DIRECCION'
-  const puedeAutorizar = titular.origen !== 'PENDIENTE' &&
-    (direccion || (sesion.rol === 'COORDINACION' && titular.origen !== 'INSTITUCIONAL'))
+  const gestiona = gestionaErp(sesion)
+  const puedeAutorizar = gestiona && titular.origen !== 'PENDIENTE'
   const [anio, setAnio] = useState(Number(version.desde.slice(0,4)))
-  const [funcion, setFuncion] = useState(direccion ? 'DIRECCION' : 'TUTORIA')
+  const [funcion, setFuncion] = useState('DIRECCION')
   const [revocar, setRevocar] = useState<string>()
   const consulta = usarConsulta<Autorizacion[]>('/versiones/' + version.id + '/autorizaciones', sesion, revision)
   const tutorias = usarConsulta<TutorPlaneado>(puedeAutorizar && funcion === 'TUTORIA' && anio >= 2000 && anio <= 2100
@@ -149,7 +148,7 @@ function Autorizaciones({ sesion, titular, version, revision, operar, ocupado }:
           {a.nivel && <small>{nivelTexto(a.nivel)} · {a.grado}.º · {a.seccion || 'Todas las secciones'}</small>}
           <small>{a.sustento}</small>{a.motivoRevocacion && <small>{a.motivoRevocacion}</small>}
         </div>
-        {direccion && !a.revocadoEn && <button type="button" onClick={() => setRevocar(a.id)}>Revocar</button>}
+        {gestiona && !a.revocadoEn && <button type="button" onClick={() => setRevocar(a.id)}>Revocar</button>}
       </div>
       {revocar === a.id && <form className="doc-formulario" onSubmit={e => {
         e.preventDefault()
@@ -166,9 +165,9 @@ function Autorizaciones({ sesion, titular, version, revision, operar, ocupado }:
     {titular.origen === 'PENDIENTE' && <p className="per-texto">Concilia el titular para habilitar la autorización de uso.</p>}
     {puedeAutorizar && <form className="doc-formulario" onSubmit={autorizar}>
       <div className="per-formulario">
-        <label className="per-campo">Tipo documental<input name="tipoDocumental" defaultValue="LIBRETA_SIAGIE" readOnly={!direccion} required maxLength={50} /></label>
+        <label className="per-campo">Tipo documental<input name="tipoDocumental" defaultValue="LIBRETA_SIAGIE" readOnly={!gestiona} required maxLength={50} /></label>
         <label className="per-campo">Función<select value={funcion} onChange={e => setFuncion(e.target.value)}>
-          {direccion && <option value="DIRECCION">Dirección</option>}
+          {gestiona && <option value="DIRECCION">Dirección</option>}
           {titular.origen !== 'INSTITUCIONAL' && <option value="TUTORIA">Tutoría</option>}
         </select></label>
         <label className="per-campo">Año de autorización<input type="number" required min={2000} max={2100} value={anio || ''} onChange={e => setAnio(Number(e.target.value))} /></label>

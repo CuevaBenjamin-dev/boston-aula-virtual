@@ -8,17 +8,24 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 public final class AccesoErp {
   private AccesoErp() {}
 
-  public static String actor(Authentication auth) {
-    if (!(auth instanceof OAuth2AuthenticationToken token)
-        || !(token.getPrincipal() instanceof OidcUser oidc)) throw new SecurityException("Sesión ERP requerida");
-    String rol = oidc.getClaimAsString("tipo");
-    if (!"DIRECCION".equals(rol) && !"COORDINACION".equals(rol))
-      throw new SecurityException("Rol ERP no autorizado");
-    return oidc.getSubject();
+  public static boolean gestionaErp(String rol) {
+    return "DIRECCION".equals(rol) || "COORDINACION".equals(rol);
   }
 
-  public static boolean coordinacion(Authentication auth) {
-    actor(auth);
-    return "COORDINACION".equals(((OidcUser)((OAuth2AuthenticationToken)auth).getPrincipal()).getClaimAsString("tipo"));
+  static OidcUser usuario(Authentication auth) {
+    return auth instanceof OAuth2AuthenticationToken token
+        && token.getPrincipal() instanceof OidcUser oidc ? oidc : null;
+  }
+
+  public static String rol(Authentication auth) {
+    OidcUser usuario = usuario(auth);
+    return usuario == null ? null : usuario.getClaimAsString("tipo");
+  }
+
+  public static String actor(Authentication auth) {
+    OidcUser usuario = usuario(auth);
+    if (usuario == null) throw new SecurityException("Sesión ERP requerida");
+    if (!gestionaErp(usuario.getClaimAsString("tipo"))) throw new SecurityException("Rol ERP no autorizado");
+    return usuario.getSubject();
   }
 }

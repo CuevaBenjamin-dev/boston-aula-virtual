@@ -12,7 +12,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.authorization.AuthorizationDecision;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.JdbcOAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -117,24 +116,14 @@ public class SeguridadWeb {
     http.authorizeHttpRequests(reglas -> reglas
         .requestMatchers("/actuator/health", "/actuator/info", "/error", "/oauth2/**",
           "/login/**", "/api/erp/v1/sesion").permitAll()
-        .requestMatchers("/api/erp/v1/administracion/solicitudes-acceso/**").access((auth, contexto) ->
-          new AuthorizationDecision(auth.get() instanceof OAuth2AuthenticationToken token
-            && token.getPrincipal() instanceof OidcUser usuario
-            && java.util.List.of("ADMINISTRADOR","DIRECCION","COORDINACION").contains(usuario.getClaimAsString("tipo"))))
-        .requestMatchers("/api/erp/v1/administracion/cuentas/**").access((auth, contexto) ->
-          new AuthorizationDecision(auth.get() instanceof OAuth2AuthenticationToken token
-            && token.getPrincipal() instanceof OidcUser usuario
-            && "ADMINISTRADOR".equals(usuario.getClaimAsString("tipo"))))
-        .requestMatchers("/api/erp/v1/**").access((autenticacion, contexto) -> {
-          var actual=autenticacion.get();
-          boolean autorizado=actual instanceof OAuth2AuthenticationToken token
-            && token.getPrincipal() instanceof OidcUser usuario
-            && ("DIRECCION".equals(usuario.getClaimAsString("tipo"))
-              || "COORDINACION".equals(usuario.getClaimAsString("tipo")))
-            && (!contexto.getRequest().getRequestURI().equals("/api/erp/v1/openapi")
-              || "DIRECCION".equals(usuario.getClaimAsString("tipo")));
-          return new AuthorizationDecision(autorizado);
+        .requestMatchers("/api/erp/v1/administracion/solicitudes-acceso/**").access((auth, contexto) -> {
+          String rol = AccesoErp.rol(auth.get());
+          return new AuthorizationDecision("ADMINISTRADOR".equals(rol) || AccesoErp.gestionaErp(rol));
         })
+        .requestMatchers("/api/erp/v1/administracion/cuentas/**").access((auth, contexto) ->
+          new AuthorizationDecision("ADMINISTRADOR".equals(AccesoErp.rol(auth.get()))))
+        .requestMatchers("/api/erp/v1/**").access((auth, contexto) ->
+          new AuthorizationDecision(AccesoErp.gestionaErp(AccesoErp.rol(auth.get()))))
         .anyRequest().denyAll())
       .exceptionHandling(errores -> errores.defaultAuthenticationEntryPointFor(
         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),

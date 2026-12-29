@@ -165,8 +165,10 @@ class PersonasHttpTest {
     mvc.perform(get("/api/erp/v1/openapi")).andExpect(status().isUnauthorized());
     mvc.perform(get("/api/erp/v1/openapi").with(authentication(actor("DOCENTE",null))))
       .andExpect(status().isForbidden());
-    mvc.perform(get("/api/erp/v1/openapi").with(authentication(actor("DIRECCION",null))))
-      .andExpect(status().isOk()).andExpect(jsonPath("$.paths['/api/erp/v1/personas']").exists());
+    for (String rol:List.of("DIRECCION","COORDINACION")) {
+      mvc.perform(get("/api/erp/v1/openapi").with(authentication(actor(rol,null))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.paths['/api/erp/v1/personas']").exists());
+    }
   }
 
   @Test void altaConsultaCorreccionYCsrf() throws Exception {

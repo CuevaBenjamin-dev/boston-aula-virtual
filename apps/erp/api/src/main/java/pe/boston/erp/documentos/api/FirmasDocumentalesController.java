@@ -47,7 +47,7 @@ public class FirmasDocumentalesController {
   @PostMapping("/titulares")
   public ResponseEntity<Titular> registrar(@RequestBody Identidad entrada,Authentication auth) {
     if ("INSTITUCIONAL".equals(entrada.origen())) {
-      String actor=direccion(auth);
+      String actor=actor(auth);
       if (entrada.referencia()!=null || entrada.nombre()!=null)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Dirección institucional se registra sin nombre ni ficha personal.");
       return privado(firmas.registrarDireccion(actor));
@@ -126,15 +126,12 @@ public class FirmasDocumentalesController {
 
   @PostMapping("/versiones/{id}/autorizaciones")
   public ResponseEntity<Autorizacion> autorizar(@PathVariable UUID id,@RequestBody Autorizar datos,Authentication auth) {
-    String responsable=actor(auth);
-    if (AccesoErp.coordinacion(auth) && !("TUTORIA".equals(datos.funcion()) && "LIBRETA_SIAGIE".equals(datos.tipoDocumental())))
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Coordinación puede autorizar firmas de tutoría para libretas SIAGIE.");
-    return privado(uso.autorizar(responsable,id,datos));
+    return privado(uso.autorizar(actor(auth),id,datos));
   }
 
   @PostMapping("/autorizaciones/{id}/revocar")
   public ResponseEntity<Void> revocar(@PathVariable UUID id,@RequestBody Motivo datos,Authentication auth) {
-    uso.revocar(direccion(auth),id,datos.motivo());
+    uso.revocar(actor(auth),id,datos.motivo());
     return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
   }
 
@@ -146,12 +143,6 @@ public class FirmasDocumentalesController {
   private static String actor(Authentication auth) {
     try { return AccesoErp.actor(auth); }
     catch (SecurityException error) { throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Se requiere acceso institucional."); }
-  }
-  private static String direccion(Authentication auth) {
-    String actor=actor(auth);
-    if (AccesoErp.coordinacion(auth))
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"La operación requiere el rol Dirección.");
-    return actor;
   }
   private static <T> ResponseEntity<T> privado(T dato) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(dato);

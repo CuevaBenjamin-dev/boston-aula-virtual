@@ -79,21 +79,17 @@ public class LotesSiagie {
   }
 
   public List<Resumen> recientes(String actor) {
-    return recientes(actor,false);
-  }
-
-  public List<Resumen> recientes(String actor,boolean direccion) {
     return db.query("""
-        SELECT id,estado,cantidad,creado_en FROM doc_lotes_siagie WHERE actor_sub=? OR (? AND modo_publicacion IS NOT NULL)
+        SELECT id,estado,cantidad,creado_en FROM doc_lotes_siagie WHERE actor_sub=? OR modo_publicacion IS NOT NULL
         ORDER BY creado_en DESC,id DESC LIMIT 20
         """, (r,n) -> new Resumen(r.getObject(1,UUID.class),r.getString(2),r.getInt(3),
-        r.getObject(4,java.time.OffsetDateTime.class)), actor,direccion);
+        r.getObject(4,java.time.OffsetDateTime.class)), actor);
   }
 
-  public String responsable(String actor,UUID id,boolean direccion) {
+  public String propietarioVisible(String actor,UUID id) {
     var resultados=db.queryForList("""
-        SELECT actor_sub FROM doc_lotes_siagie WHERE id=? AND (actor_sub=? OR (? AND modo_publicacion IS NOT NULL))
-        """,String.class,id,actor,direccion);
+        SELECT actor_sub FROM doc_lotes_siagie WHERE id=? AND (actor_sub=? OR modo_publicacion IS NOT NULL)
+        """,String.class,id,actor);
     if (resultados.isEmpty()) throw error(HttpStatus.NOT_FOUND,"Lote no encontrado");
     return resultados.getFirst();
   }

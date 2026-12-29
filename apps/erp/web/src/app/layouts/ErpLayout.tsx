@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { IconoInstitucional } from '../../shared/ui/IconoInstitucional'
 import { modulos } from '../../shared/lib/modulos'
-import { cerrarSesion, type Sesion } from '../../shared/api/sesion'
+import { cerrarSesion, gestionaErp, type Sesion } from '../../shared/api/sesion'
 import { erp } from '../../shared/api/erp'
 import { puedeGestionarSolicitudes, rutaSolicitudesAcceso, solicitudesAccesoActualizadas, textoEsperaSuperada,
   type ConteoSolicitudes } from '../solicitudesAcceso'
@@ -57,7 +57,7 @@ function useConteoJustificaciones(sesion: Sesion) {
   useEffect(() => {
     setConteo(null)
     setError(false)
-    if (sesion.rol !== 'COORDINACION') return
+    if (!gestionaErp(sesion)) return
     let vigente = true
     let secuencia = 0
     const consultar = async () => {
@@ -98,7 +98,7 @@ export function ErpLayout({ sesion, soloCuentas = false }: { sesion: Sesion; sol
   ].filter(Boolean).join(' · ')
   const { conteo, error: errorConteo } = useConteoJustificaciones(sesion)
   const total = conteo?.reduce((suma, fila) => suma + fila.cantidad, 0) ?? 0
-  const mostrarConteo = sesion.rol === 'COORDINACION' && (total > 0 || errorConteo)
+  const mostrarConteo = gestionaErp(sesion) && (total > 0 || errorConteo)
   const detalleConteo = errorConteo
     ? 'No se pudo actualizar el conteo de justificaciones' + (conteo ? ' (último dato conocido)' : '')
     : `${total} justificaciones pendientes · ${conteo?.map(fila => `${fila.anio}: ${fila.cantidad}`).join(' · ') ?? ''}`

@@ -103,7 +103,6 @@ public class CertificadosTallerController {
   public ResponseEntity<Void> plantilla(@RequestPart MultipartFile modelo,@RequestPart MultipartFile firma,Authentication auth)
       throws IOException {
     String responsable=actor(auth);
-    if (AccesoErp.coordinacion(auth)) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"La plantilla y la firma requieren Dirección.");
     servicio.configurar(leer(modelo,CertificadoTallerPdf.MAX_PDF),leer(firma,PngDocumental.LIMITE_BYTES),responsable);
     return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
   }

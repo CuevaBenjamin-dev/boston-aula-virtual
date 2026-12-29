@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import pe.boston.erp.plataforma.AccesoErp;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -86,6 +87,10 @@ public class AsistenciaService {
     for (String permitido:permitidos) if (permitido.equals(actor.rol())) return;
     throw new SecurityException("Perfil sin autorización para Asistencia");
   }
+  private static void gestionar(Actor actor) {
+    if (!AccesoErp.gestionaErp(actor.rol()))
+      throw new SecurityException("Perfil sin autorización para Asistencia");
+  }
   public void docenteActivo(Actor actor) {
     rol(actor,"DOCENTE");
     if (actor.personaId()==null || !Boolean.TRUE.equals(db.queryForObject("""
@@ -99,7 +104,7 @@ public class AsistenciaService {
     return filas.isEmpty()?null:filas.getFirst();
   }
   @Transactional public Calendario configurarCalendario(Actor actor,Calendario c) {
-    rol(actor,"COORDINACION","DIRECCION");
+    gestionar(actor);
     if(c==null||c.inicio()==null||c.fin()==null||c.anio()<2000||c.anio()>2100
         ||c.inicio().getYear()!=c.anio()||c.fin().getYear()!=c.anio()||c.fin().isBefore(c.inicio())
         ||c.diasSemana()==null||c.diasSemana().isEmpty()||c.diasSemana().stream().anyMatch(d->d<1||d>7))
@@ -141,7 +146,7 @@ public class AsistenciaService {
   }
   @Transactional public Calendario actualizarCalendario(Actor actor,Calendario propuesta,int version,
       int registrosAInvalidar,String motivo) {
-    rol(actor,"COORDINACION");validarBase(propuesta);
+    gestionar(actor);validarBase(propuesta);
     if(registrosAInvalidar<0) throw new IllegalArgumentException("Impacto inválido");
     if(propuesta.anio()!=hoy().getYear()) throw new Conflicto("Solo se modifica la base del año escolar vigente");
     db.queryForObject("SELECT version FROM ast_calendarios WHERE anio=? FOR UPDATE",Integer.class,propuesta.anio());
@@ -219,7 +224,7 @@ public class AsistenciaService {
     return unicas;
   }
   public ImpactoExcepciones impactoExcepciones(Actor actor,LocalDate fecha,List<UUID> ids,boolean lectivo) {
-    rol(actor,"COORDINACION");
+    gestionar(actor);
     List<UUID> alcance=alcanceExcepciones(fecha,ids);
     List<UUID> secciones=alcance.isEmpty()?oferta.secciones(fecha.getYear()).stream().map(OfertaConsulta.Seccion::id).toList():alcance;
     int invalidar=0,recuperar=0,justificaciones=0;
@@ -245,7 +250,7 @@ public class AsistenciaService {
     return new ImpactoExcepciones(calendario(fecha.getYear()).version(),invalidar,recuperar,justificaciones);
   }
   @Transactional public ImpactoExcepciones aplicarExcepciones(Actor actor,LoteExcepciones lote) {
-    rol(actor,"COORDINACION");
+    gestionar(actor);
     List<UUID> alcance=alcanceExcepciones(lote.fecha(),lote.seccionIds());
     Integer version=db.queryForObject("SELECT version FROM ast_calendarios WHERE anio=? FOR UPDATE",
       Integer.class,lote.fecha().getYear());
@@ -271,7 +276,7 @@ public class AsistenciaService {
     db.update("UPDATE ast_calendarios SET version=version+1 WHERE anio=?",e.fecha().getYear());
   }
   private void aplicarExcepcion(Actor actor,Excepcion e) {
-    rol(actor,"COORDINACION");
+    gestionar(actor);
     if(e==null||e.fecha()==null) throw new IllegalArgumentException("Fecha obligatoria");
     String motivo=e.lectivo()?(e.motivo()==null?"":e.motivo().trim()):requerido(e.motivo(),"Motivo");
     if(e.lectivo()&&impactoExcepciones(actor,e.fecha(),e.seccionId()==null?List.of():List.of(e.seccionId()),true)
@@ -398,7 +403,7 @@ public class AsistenciaService {
     if("DOCENTE".equals(actor.rol())) {
       docenteActivo(actor);
       if(!fecha.equals(hoy())) throw new SecurityException("El docente solo puede registrar hoy en Lima");
-    } else rol(actor,"COORDINACION","DIRECCION");
+    } else gestionar(actor);
     if(fecha.isAfter(hoy())) throw new IllegalArgumentException("No se registra asistencia futura");
     if(!lectivo(seccion,fecha)) throw new Conflicto("La fecha no es lectiva para esta sección");
   }
@@ -788,7 +793,7 @@ public class AsistenciaService {
       UUID.randomUUID(),id,texto,actor.sub());
   }
   @Transactional public void resolver(Actor actor,UUID id,boolean aprobar,String comentario,int version) {
-    rol(actor,"COORDINACION");
+    gestionar(actor);
     if(!aprobar) comentario=requerido(comentario,"Motivo de rechazo");
     var estado=db.query("""
       SELECT r.valido,r.marca,j.estudiante_id,j.marca_origen FROM ast_justificaciones j
@@ -808,7 +813,7 @@ public class AsistenciaService {
       "justificacion:"+id,"ESTUDIANTE",estudiante,fecha,aprobar?"Tu justificación del "+fecha+" fue aprobada. Consulta el detalle.":"Tu justificación del "+fecha+" fue rechazada. Consulta el detalle.");
   }
   @Transactional public Salida salida(Actor actor,UUID persona,String estado,String motivo,String clave) {
-    rol(actor,"COORDINACION","DIRECCION");
+    gestionar(actor);
     requerido(clave,"Clave de operación"); motivo=requerido(motivo,"Motivo");
     if(!Set.of("AUTORIZADA","NO_AUTORIZADA").contains(estado)) throw new IllegalArgumentException("Estado de salida inválido");
     String huella=huella("SALIDA|"+persona+"|"+estado+"|"+motivo);
@@ -926,13 +931,13 @@ public class AsistenciaService {
     return almacenamiento.leer(db.queryForObject("SELECT objeto_key FROM ast_adjuntos WHERE id=?",String.class,adjunto));
   }
   private void validarAdjunto(Actor actor,UUID justificacion) {
-    if("COORDINACION".equals(actor.rol())||"DIRECCION".equals(actor.rol())) return;
+    if(AccesoErp.gestionaErp(actor.rol())) return;
     rol(actor,"ESTUDIANTE");
     if(!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM ast_justificaciones WHERE id=? AND estudiante_id=?)",
         Boolean.class,justificacion,actor.personaId()))) throw new SecurityException("Archivo ajeno");
   }
   @Transactional public void configurarHora(Actor actor,int anio,String valor) {
-    rol(actor,"COORDINACION");
+    gestionar(actor);
     LocalTime hora;
     try { hora=LocalTime.parse(valor); } catch(Exception e) { throw new IllegalArgumentException("Hora inválida"); }
     if(db.update("UPDATE ast_calendarios SET recordatorio_hora=?,version=version+1 WHERE anio=?",hora,anio)!=1)
