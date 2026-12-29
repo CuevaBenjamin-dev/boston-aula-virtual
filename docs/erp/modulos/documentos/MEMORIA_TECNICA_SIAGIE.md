@@ -473,3 +473,14 @@ El propietario confirmó que Certificados opera en producción y reportó que el
 - `apps/erp/api/src/test/java/pe/boston/erp/documentos/IncorporacionSiagieTest.java` incorpora un estudiante sintético por el flujo histórico de SIAGIE, comprueba la matrícula finalizada y cubre las tres formas, Unicode, orden inequívoco, período incorrecto, ambigüedad, varios talleres y duplicados.
 
 El hotfix afecta ERP API y ERP Web. La plantilla, firma, datos institucionales y flujos de emisión, publicación y retirada no requieren cambios.
+
+#### Resultado del hotfix
+
+Commit de aplicación `ed730a0a506a4844693100b2c0eec0f202f1f014`. [Workflow de despliegue selectivo](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52614977119). El VPS confirmó exactamente `api-erp erp-web`, recreó ambos contenedores, comprobó su salud y confirmó el SHA. El JavaScript y el CSS servidos por HTTPS coincidieron byte a byte con la imagen publicada. Aula conservó sus recursos y publicó HTTP 200, e Identidad respondió con su metadato OIDC. La ruta privada de plantilla devolvió 401 a una petición anónima. La ventana no requirió migraciones ni cambios en registros, cuentas, plantilla o firma.
+
+| Componente aplicado | Digest del manifiesto |
+|---|---|
+| ERP API | `sha256:4fd2642482e428063adbee22ed5c19ee95fa6511416621ed2f3872eadb9e6abe` |
+| ERP Web | `sha256:61ee8b1ee9b4e6914f7e3b093b76ba93a701e785ad1fd58d1bc91a2a57d17be7` |
+
+Pasaron 38 pruebas web, ocho pruebas focalizadas de API y la compilación. Chrome 1440 en el piloto comprobó el Excel con Unicode y varios talleres, los datos académicos, los controles de 28 px, Corregir y Quitar, la selección manual, la consulta y las confirmaciones de publicación, eliminación y retirada. La CI general volvió a registrar únicamente la aserción histórica de `confirmaPorLoteYEnParaleloSinProyectarHistoriaYPermiteIngresoOrdinario`, presente en el commit base. [CI completa](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52614977767).
