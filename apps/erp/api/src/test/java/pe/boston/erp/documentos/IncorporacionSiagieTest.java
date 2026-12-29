@@ -208,9 +208,10 @@ class IncorporacionSiagieTest {
         List.of("Pérez de la Peña, José Álvaro","Ajedrez"),
         List.of("José Álvaro Peña de la Pérez","Ajedrez"),
         List.of("Jose Peñá   Pérez Álbaro, de la","Francés, Robótica"),
-        List.of("Persona Ficticia Sin Registro","Francés")));
+        List.of("Persona Ficticia Sin Registro","Francés"),
+        List.of("José Pána de la Pérez, Álbaros","Ajedrez")));
     mvc.perform(multipart(ruta).file(archivo).param("anio","2026").with(coordinacion).with(csrf()))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(12))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(13))
         .andExpect(jsonPath("$[0].error").doesNotExist()).andExpect(jsonPath("$[1].error").doesNotExist())
         .andExpect(jsonPath("$[2].error").doesNotExist())
         .andExpect(jsonPath("$[2].candidatos[0].id").value(matricula.toString()))
@@ -228,7 +229,9 @@ class IncorporacionSiagieTest {
         .andExpect(jsonPath("$[9].candidatos[0].id").value(matricula.toString()))
         .andExpect(jsonPath("$[10].matricula").doesNotExist())
         .andExpect(jsonPath("$[11].error").value("Estudiante no encontrado."))
-        .andExpect(jsonPath("$[11].candidatos").isEmpty());
+        .andExpect(jsonPath("$[11].candidatos").isEmpty())
+        .andExpect(jsonPath("$[12].matricula").doesNotExist())
+        .andExpect(jsonPath("$[12].candidatos[0].id").value(matricula.toString()));
     mvc.perform(multipart(ruta).file(archivo).param("anio","2027").with(coordinacion).with(csrf()))
         .andExpect(status().isOk()).andExpect(jsonPath("$[2].candidatos").isEmpty())
         .andExpect(jsonPath("$[2].error").value("El estudiante no tiene una matrícula elegible en el periodo seleccionado."));

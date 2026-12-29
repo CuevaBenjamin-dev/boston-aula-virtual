@@ -55,8 +55,8 @@ public final class ImportacionTalleres {
     if (iguales>=2 && diferencias==3 && !escritas.isEmpty() && !registradas.isEmpty()
         && escritas.stream().anyMatch(a -> registradas.stream().anyMatch(b -> variacionMenor(a,b)))) return 2;
     if (iguales>=2 && escritas.size()==2 && registradas.size()==2
-        && ((variacionMenor(escritas.get(0),registradas.get(0)) && variacionMenor(escritas.get(1),registradas.get(1)))
-          || (variacionMenor(escritas.get(0),registradas.get(1)) && variacionMenor(escritas.get(1),registradas.get(0)))))
+        && (variacionesCompatibles(escritas.get(0),registradas.get(0),escritas.get(1),registradas.get(1))
+          || variacionesCompatibles(escritas.get(0),registradas.get(1),escritas.get(1),registradas.get(0))))
       return 2;
     if (iguales>=3 && escritas.size()==1 && registradas.size()==1) return 3;
     return Integer.MAX_VALUE;
@@ -72,6 +72,25 @@ public final class ImportacionTalleres {
     return a.substring(i+1).equals(b.substring(i+1))
         || (i+1<a.length() && a.charAt(i)==b.charAt(i+1) && a.charAt(i+1)==b.charAt(i)
             && a.substring(i+2).equals(b.substring(i+2)));
+  }
+
+  private static boolean variacionesCompatibles(String primera,String primeraOficial,String segunda,String segundaOficial) {
+    return (variacionMenor(primera,primeraOficial) && palabraCercana(segunda,segundaOficial))
+        || (variacionMenor(segunda,segundaOficial) && palabraCercana(primera,primeraOficial));
+  }
+
+  private static boolean palabraCercana(String a,String b) {
+    return variacionMenor(a,b) || (Math.min(a.length(),b.length())>=5 && hastaDosEdiciones(a,0,b,0,2));
+  }
+
+  private static boolean hastaDosEdiciones(String a,int i,String b,int j,int restantes) {
+    if (Math.abs((a.length()-i)-(b.length()-j))>restantes) return false;
+    while (i<a.length() && j<b.length() && a.charAt(i)==b.charAt(j)) { i++; j++; }
+    if (i==a.length() || j==b.length()) return true;
+    if (restantes==0) return false;
+    return hastaDosEdiciones(a,i+1,b,j+1,restantes-1)
+        || hastaDosEdiciones(a,i+1,b,j,restantes-1)
+        || hastaDosEdiciones(a,i,b,j+1,restantes-1);
   }
 
   public static List<Fila> leer(InputStream archivo) {
