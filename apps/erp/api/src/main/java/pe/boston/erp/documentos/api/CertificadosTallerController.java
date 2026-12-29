@@ -28,6 +28,7 @@ public class CertificadosTallerController {
   record Nuevo(int anio,UUID matricula,UUID taller) {}
   record Inscripcion(UUID matricula,UUID taller) {}
   record Lote(int anio,List<Inscripcion> inscripciones) {}
+  record CorregirImportacion(int anio,int fila,UUID matricula,List<String> talleres) {}
   record Resultado(UUID id,String error) {}
   record Creado(Certificado certificado,String error,boolean duplicado) {}
   record Entrega(UUID id,UUID edicion) {}
@@ -91,6 +92,12 @@ public class CertificadosTallerController {
         archivo.getOriginalFilename()==null || !archivo.getOriginalFilename().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx"))
       throw new IllegalArgumentException("Selecciona un XLSX de hasta 4 MiB.");
     try (var datos=archivo.getInputStream()) { return privado(servicio.revisar(anio,datos)); }
+  }
+
+  @PostMapping("/importar/corregir")
+  public ResponseEntity<List<RevisionFila>> corregirImportacion(@RequestBody CorregirImportacion datos,Authentication auth) {
+    actor(auth);
+    return privado(servicio.corregirImportacion(datos.anio(),datos.fila(),datos.matricula(),datos.talleres()));
   }
 
   @GetMapping("/plantilla")

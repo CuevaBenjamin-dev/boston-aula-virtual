@@ -58,11 +58,34 @@ function Confirmar({ abierto, titulo, destructivo, cerrar, confirmar, children }
 const recurso = '/documentos/certificados-talleres'
 type FilaImportada = {
   fila: number; nombre: string; taller: string;
-  candidatos: Matricula[]; tallerId: string | null; error: string | null
+  matricula: Matricula | null; candidatos: Matricula[]; tallerId: string | null; error: string | null
 }
 type Pendiente = {
-  id: string; nombre: string; tallerTexto: string; origen: string; matricula?: Matricula; taller?: Taller; error?: string
+  id: string; grupo: string; fila: number; nombre: string; tallerTexto: string; candidatos: Matricula[];
+  matricula?: Matricula; taller?: Taller; error?: string
 }
+function revisarCombinacion(fila: FilaImportada, talleres: Taller[]) {
+  return {
+    fila: fila.fila, candidatos: fila.candidatos,
+    nombre: fila.matricula ? nombreDe(fila.matricula) : fila.nombre,
+    matricula: fila.matricula ?? undefined,
+    tallerTexto: fila.taller, taller: talleres.find(t => t.id === fila.tallerId),
+    error: fila.error ?? undefined,
+  }
+}
+
+function repetidasEnRevision(entrada: Pendiente[]) {
+  const conocidas = new Set<string>()
+  const repetidas = new Set<string>()
+  for (const p of entrada) {
+    if (p.error || !p.matricula || !p.taller) continue
+    const clave = p.matricula.estudiante + ':' + p.taller.id
+    if (conocidas.has(clave)) repetidas.add(p.id)
+    conocidas.add(clave)
+  }
+  return repetidas
+}
+
 type Certificado = {
   id: string; matricula: string; tallerId: string; estudiante: string; taller: string; nivel: string; grado: number; seccion: string; revision: number
   estado: 'BORRADOR' | 'EMITIDO' | 'PUBLICADO'; edicion: string | null; publicada: string | null
@@ -111,13 +134,15 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
   const errorConsulta = vigente ? resultado.error : undefined
   const [modalidad, setModalidad] = useState<'individual' | 'excel'>('individual')
   const [seleccionManual, setSeleccionManual] = useState(seleccionManualVacia)
-  const [taller, setTaller] = useState('')
+  const [talleresEditados, setTalleresEditados] = useState<Record<string, string>>({})
   const [busqueda, setBusqueda] = useState('')
   const [busquedaLista, setBusquedaLista] = useState(false)
   const [candidatos, setCandidatos] = useState<Matricula[]>([])
   const [matricula, setMatricula] = useState<Matricula>()
   const [entrada, setEntrada] = useState<Pendiente[]>([])
   const [editando, setEditando] = useState('')
+  const filaEditada = entrada.filter(p => p.grupo === editando)
+  const sugerencias = filaEditada[0]?.candidatos ?? []
   const [archivo, setArchivo] = useState<File>()
   const [lote, setLote] = useState<Certificado[]>([])
   const [enCurso, setEnCurso] = useState(false)
@@ -202,46 +227,54 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
 
   function elegirMatricula(m: Matricula) {
     setMatricula(m); setBusqueda(nombreDe(m))
-    if (!talleres.some(t => t.id === taller && t.niveles.includes(m.nivel))) setTaller('')
   }
 
   function limpiarEstudiante() {
     setMatricula(undefined); setBusqueda(''); setBusquedaLista(false)
   }
 
-  function corregirFila() {
-    const seleccionado = talleres.find(t => t.id === taller && matricula && t.niveles.includes(matricula.nivel))
-    if (!matricula || !seleccionado) return
-    if (entrada.some(p => p.id !== editando && p.matricula?.estudiante === matricula.estudiante && p.taller?.id === taller)) {
-      setFallos(['Este estudiante y taller ya están en el listado.'])
-      return
-    }
-    setEntrada(anteriores => anteriores.map(p => p.id !== editando ? p : {
-      ...p, matricula, taller: seleccionado, nombre: nombreDe(matricula), tallerTexto: seleccionado.nombre, error: undefined,
-    }))
+  function abrirCorreccion(p: Pendiente) {
+    setEditando(p.grupo)
+    setBusqueda('')
+    setBusquedaLista(false)
+    setMatricula(p.matricula)
+    setTalleresEditados({})
+    setModalidad('individual')
+    requestAnimationFrame(() => buscador.current?.focus())
+  }
+
+  function cerrarCorreccion() {
     setEditando(''); limpiarEstudiante(); setModalidad('excel')
+  }
+
+  async function corregirFila() {
+    if (!matricula || !filaEditada.length) return
+    await operar(async () => {
+      const revisadas = await erp<FilaImportada[]>(recurso + '/importar/corregir', sesion, 'POST', {
+        anio: periodo, fila: filaEditada[0].fila, matricula: matricula.id,
+        talleres: filaEditada.map(p => talleresEditados[p.id] || p.tallerTexto),
+      })
+      const porId = new Map(filaEditada.map((p, i) => [p.id, revisarCombinacion(revisadas[i], talleres)]))
+      setEntrada(anteriores => anteriores.map(p => ({ ...p, ...porId.get(p.id) })))
+      cerrarCorreccion()
+    })
   }
 
   async function importar() {
     if (!archivo) return
     await operar(async () => {
       const filas = await formulario<FilaImportada[]>('/importar', { archivo, anio: String(periodo) })
-      const vistos = new Set(entrada.flatMap(p => p.matricula && p.taller && !p.error ? [p.matricula.estudiante + ':' + p.taller.id] : []))
-      const nuevas = filas.map(fila => {
-        const matricula = fila.candidatos.length === 1 ? fila.candidatos[0] : undefined
-        const taller = talleres.find(t => t.id === fila.tallerId)
-        const clave = matricula && taller ? matricula.estudiante + ':' + taller.id : ''
-        const error = fila.error ?? (clave && vistos.has(clave) ? 'La inscripción ya está en el listado.' : undefined)
-        if (clave && !error) vistos.add(clave)
-        return { id: crypto.randomUUID(), nombre: fila.nombre, tallerTexto: fila.taller, origen: 'Fila ' + fila.fila,
-          matricula, taller, error }
-      })
+      const carga = crypto.randomUUID()
+      const nuevas = filas.map(fila => ({
+        id: crypto.randomUUID(), grupo: carga + ':' + fila.fila, ...revisarCombinacion(fila, talleres),
+      }))
       setEntrada(anteriores => [...anteriores, ...nuevas]); setArchivo(undefined)
       if (archivoExcel.current) archivoExcel.current.value = ''
     })
   }
 
-  const preparados = entrada.flatMap(p => !p.error && p.matricula && p.taller
+  const repetidas = repetidasEnRevision(entrada)
+  const preparados = entrada.flatMap(p => !p.error && !repetidas.has(p.id) && p.matricula && p.taller
     ? [{ matricula: p.matricula, taller: p.taller, fila: p.id }] : [])
 
   async function crearLote(solicitudes: Solicitud[]) {
@@ -328,7 +361,7 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
     setPeriodo(anio); setConsulta({ filtros: vacios, numero: 1 })
     setSecciones([]); setTalleres([]); setTalleresConsulta([])
     setEntrada([]); setEditando(''); setArchivo(undefined); setLote([])
-    setTaller(''); limpiarEstudiante(); setAviso(undefined); setFallos([])
+    setTalleresEditados({}); limpiarEstudiante(); setAviso(undefined); setFallos([])
     setSeleccionManual(seleccionManualVacia)
   }
 
@@ -355,6 +388,7 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
   }
 
   const catalogo = talleres.filter(t => !matricula || t.niveles.includes(matricula.nivel))
+  const coincidencias = busqueda.trim() ? candidatos : sugerencias
   const niveles = [...new Set(secciones.map(s => s.nivel))]
   const seccionesNivel = secciones.filter(s => !filtros.nivel || s.nivel === filtros.nivel)
   const grados = [...new Set(seccionesNivel.map(s => s.grado))].sort((a,b) => a-b)
@@ -397,7 +431,8 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
           secciones={secciones} ocupado={enCurso} seleccionManual={seleccionManual} cambiarSeleccion={setSeleccionManual}
           crear={combinaciones => void crearLote(combinaciones)} />
       </div>
-      {modalidad === 'individual' && editando && <form className="cert-aparecer" aria-label="Corregir fila de Excel" onSubmit={e => { e.preventDefault(); corregirFila() }}>
+      {modalidad === 'individual' && editando && <form className="cert-aparecer" aria-label="Corregir fila de Excel" onSubmit={e => { e.preventDefault(); void corregirFila() }}>
+        <p className="per-texto">Fila {filaEditada[0]?.fila} · {filaEditada[0]?.nombre}. La corrección se aplica a todos sus talleres.</p>
         <div className="per-dos-columnas cert-registro">
           <div className="cert-bloque">
             <label className="per-campo">Estudiante
@@ -412,28 +447,30 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
             </div>}
             {!matricula && busqueda.trim().length >= 2 && !busquedaLista && <p className="per-texto" role="status">Buscando…</p>}
             {!matricula && busquedaLista && candidatos.length === 0 && <p className="per-texto">No se encontraron estudiantes.</p>}
-            {!matricula && candidatos.length > 0 && <div className="cert-coincidencias" role="group" aria-label="Estudiantes coincidentes">
-              {candidatos.map(m => <div className="per-fila" key={m.id}>
+            {!matricula && coincidencias.length > 0 && <div className="cert-coincidencias" role="group"
+              aria-label={busqueda.trim() ? 'Estudiantes coincidentes' : 'Matrículas sugeridas'}>
+              {coincidencias.map(m => <div className="per-fila" key={m.id}>
                 <div><strong>{nombreDe(m)}</strong><small>{ambito(m)}{m.documento ? ' · DNI ' + m.documento : ''}</small></div>
                 <button type="button" disabled={enCurso} aria-label={'Seleccionar a ' + nombreDe(m) + ', ' + ambito(m)}
                   onClick={() => elegirMatricula(m)}>Seleccionar</button>
               </div>)}
             </div>}
           </div>
-          <label className="per-campo">Taller
-            <select aria-label="Taller para crear" value={taller} disabled={enCurso || !matricula || !catalogo.length}
-              onChange={e => setTaller(e.target.value)}>
-              <option value="">Selecciona un taller</option>
-              {catalogo.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
-            </select>
-          </label>
+          <div className="cert-bloque">
+            {filaEditada.map((p, i) => <label className="per-campo" key={p.id}>Taller {i + 1}
+              <select value={talleresEditados[p.id] ?? ''} disabled={enCurso || !matricula || !catalogo.length}
+                onChange={e => setTalleresEditados(actual => ({ ...actual, [p.id]: e.target.value }))}>
+                <option value="">{p.tallerTexto || 'Selecciona un taller'}</option>
+                {catalogo.map(t => <option key={t.id} value={t.nombre}>{t.nombre}</option>)}
+              </select>
+            </label>)}
+          </div>
         </div>
         <div className="cert-acciones cert-espacio">
-          <button className="boton-principal" disabled={enCurso || !matricula || !catalogo.some(t => t.id === taller)}>
+          <button className="boton-principal" disabled={enCurso || !matricula}>
             Aplicar corrección
           </button>
-          {editando && <button type="button" className="per-secundario" disabled={enCurso}
-            onClick={() => { setEditando(''); limpiarEstudiante(); setModalidad('excel') }}>Cancelar</button>}
+          <button type="button" className="per-secundario" disabled={enCurso} onClick={cerrarCorreccion}>Cancelar</button>
         </div>
       </form>}
       {modalidad === 'excel' && <form className="cert-bloque cert-aparecer" aria-label="Importar Excel" onSubmit={e => { e.preventDefault(); void importar() }}>
@@ -451,13 +488,11 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
         <Tabla titulo="Revisión de Excel" columnas={['Estudiante', 'Taller', 'Fila', 'Revisión', 'Acciones']}>
           {entrada.map(p => <tr key={p.id}>
             <td><strong>{p.nombre || '—'}</strong>{p.matricula && <small className="per-texto">{ambito(p.matricula)}</small>}</td>
-            <td>{p.tallerTexto || '—'}</td><td>{p.origen}</td><td>{p.error ?? 'Lista'}</td>
+            <td>{p.tallerTexto || '—'}</td><td>Fila {p.fila}</td>
+            <td>{p.error ?? (repetidas.has(p.id) ? 'La inscripción ya está en el listado.' : 'Lista')}</td>
             <td><div className="cert-acciones cert-acciones-consulta">
-              <button type="button" disabled={enCurso} onClick={() => {
-                setEditando(p.id); setBusquedaLista(false); setBusqueda(p.nombre); setMatricula(p.matricula)
-                setTaller(p.taller?.id ?? ''); setModalidad('individual')
-                requestAnimationFrame(() => buscador.current?.focus())
-              }}><IconoInstitucional nombre="editar" />Corregir</button>
+              <button type="button" disabled={enCurso} onClick={() => abrirCorreccion(p)}
+                aria-label={'Corregir fila ' + p.fila}><IconoInstitucional nombre="editar" />Corregir</button>
               <button type="button" className="cert-accion-eliminar" disabled={enCurso}
                 onClick={() => setEntrada(actual => actual.filter(f => f.id !== p.id))}>
                 <IconoInstitucional nombre="papelera" />Quitar

@@ -26,9 +26,52 @@ public final class ImportacionTalleres {
         .replaceAll("\\p{M}+","").replaceAll("(?U)\\s+"," ").strip().toLowerCase(Locale.ROOT);
   }
 
-  public static String claveNombre(String texto) {
-    // Una coma expresa el límite entre apellidos y nombres en la fuente SIAGIE.
-    return clave(texto).replace('，',',').replaceAll(" *, *",",");
+  public static List<String> palabrasNombre(String texto) {
+    return java.util.Arrays.stream(clave(texto).split("[ ,，]+"))
+        .filter(palabra -> !palabra.isEmpty()).sorted().toList();
+  }
+
+  /** Ordena sugerencias usando diferencias pequeñas. El resultado nunca identifica a un estudiante. */
+  public static int distanciaSugerencia(List<String> entrada,List<String> oficial) {
+    var escritas=new ArrayList<String>();
+    var registradas=new ArrayList<String>();
+    int i=0,j=0,iguales=0;
+    while (i<entrada.size() && j<oficial.size()) {
+      int orden=entrada.get(i).compareTo(oficial.get(j));
+      if (orden<0) escritas.add(entrada.get(i++));
+      else if (orden>0) registradas.add(oficial.get(j++));
+      else {
+        if (entrada.get(i).length()>=3) iguales++;
+        i++; j++;
+      }
+    }
+    escritas.addAll(entrada.subList(i,entrada.size()));
+    registradas.addAll(oficial.subList(j,oficial.size()));
+    int diferencias=escritas.size()+registradas.size();
+    if (iguales>=2 && diferencias>0 && diferencias<=2 && (escritas.isEmpty() || registradas.isEmpty()))
+      return diferencias;
+    if (iguales>=1 && diferencias==2 && escritas.size()==1 && registradas.size()==1
+        && variacionMenor(escritas.getFirst(),registradas.getFirst())) return 1;
+    if (iguales>=2 && diferencias==3 && !escritas.isEmpty() && !registradas.isEmpty()
+        && escritas.stream().anyMatch(a -> registradas.stream().anyMatch(b -> variacionMenor(a,b)))) return 2;
+    if (iguales>=2 && escritas.size()==2 && registradas.size()==2
+        && ((variacionMenor(escritas.get(0),registradas.get(0)) && variacionMenor(escritas.get(1),registradas.get(1)))
+          || (variacionMenor(escritas.get(0),registradas.get(1)) && variacionMenor(escritas.get(1),registradas.get(0)))))
+      return 2;
+    if (iguales>=3 && escritas.size()==1 && registradas.size()==1) return 3;
+    return Integer.MAX_VALUE;
+  }
+
+  private static boolean variacionMenor(String a,String b) {
+    if (Math.min(a.length(),b.length())<3 || Math.abs(a.length()-b.length())>1) return false;
+    if (a.length()>b.length()) return variacionMenor(b,a);
+    int i=0;
+    while (i<a.length() && a.charAt(i)==b.charAt(i)) i++;
+    if (a.length()!=b.length()) return a.substring(i).equals(b.substring(i+1));
+    if (i==a.length()) return false;
+    return a.substring(i+1).equals(b.substring(i+1))
+        || (i+1<a.length() && a.charAt(i)==b.charAt(i+1) && a.charAt(i+1)==b.charAt(i)
+            && a.substring(i+2).equals(b.substring(i+2)));
   }
 
   public static List<Fila> leer(InputStream archivo) {
@@ -56,7 +99,7 @@ public final class ImportacionTalleres {
             .filter(taller->!clave(taller).isEmpty()).toList();
         inscripciones+=talleres.size();
         if (inscripciones>1000) throw new IllegalArgumentException("El Excel admite hasta 1000 inscripciones de taller.");
-        if (error==null && (clave(nombre).isEmpty() || nombre.length()>420)) error="Indica el nombre completo.";
+        if (error==null && (nombre.length()>420 || palabrasNombre(nombre).isEmpty())) error="Indica el nombre completo.";
         if (error==null && talleres.isEmpty()) error="Indica al menos un taller.";
         filas.add(new Fila(indice+1,nombre,talleres,error));
       }

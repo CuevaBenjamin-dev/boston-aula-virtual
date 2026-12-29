@@ -33,7 +33,7 @@ public class CertificadosTaller {
     public String nombre() { return nombres+" "+apellidos; }
   }
   public record RevisionFila(int fila,String nombre,String nivel,Integer grado,String seccion,String taller,
-      List<Matricula> candidatos,UUID tallerId,String error) {}
+      Matricula matricula,List<Matricula> candidatos,UUID tallerId,String error) {}
   public record Certificado(UUID id,UUID matricula,UUID tallerId,String estudiante,String taller,String nivel,int grado,
       String seccion,int anio,int revision,String estado,UUID edicion,UUID publicada,String motivo) {}
   public record Edicion(UUID id,int numero,String estudiante,String taller,OffsetDateTime emitidaEn,
@@ -136,36 +136,104 @@ public class CertificadosTaller {
     return db.query(sql.toString(),MATRICULA,args.toArray());
   }
 
+  @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
   public List<RevisionFila> revisar(int anio,InputStream archivo) {
-    List<ImportacionTalleres.Fila> filas=ImportacionTalleres.leer(archivo);
-    var catalogo=new HashMap<String,Taller>();
-    talleres(anio).forEach(t->catalogo.put(ImportacionTalleres.clave(t.nombre()),t));
-    var matriculas=new HashMap<String,List<Matricula>>();
-    for (var m:db.query(MATRICULAS,MATRICULA,anio)) {
-      for (var n:clavesNombre(m.nombres(),m.apellidos())) matriculas.computeIfAbsent(n,k->new ArrayList<>()).add(m);
+    var filas=ImportacionTalleres.leer(archivo);
+    var matriculas=new java.util.LinkedHashMap<List<String>,List<Matricula>>();
+    for (var matricula:db.query(MATRICULAS+" ORDER BY p.apellidos,p.nombres,m.id",MATRICULA,anio)) {
+      var palabras=ImportacionTalleres.palabrasNombre(matricula.nombre());
+      matriculas.computeIfAbsent(palabras,k->new ArrayList<>()).add(matricula);
     }
-    var conocidos=filas.stream().anyMatch(f->f.error()==null && !matriculas.containsKey(ImportacionTalleres.claveNombre(f.nombre())))
-        ? nombresDeEstudiantes() : java.util.Set.<String>of();
-    var talleresRegistrados=new HashSet<>(db.queryForList("SELECT nombre FROM doc_talleres",String.class)
-        .stream().map(ImportacionTalleres::clave).toList());
-    var existentes=new HashSet<>(db.query("""
-        SELECT c.estudiante_id,c.taller_id FROM doc_certificados_taller c WHERE c.anio=? AND c.retirado_en IS NULL
-        """,
-        (r,n)->new Clave(r.getObject(1,UUID.class),r.getObject(2,UUID.class)),anio));
-    var vistos=new HashSet<Clave>();
+    var sinExacta=new HashSet<List<String>>();
+    for (var fila:filas) {
+      if (fila.error()!=null) continue;
+      var palabras=ImportacionTalleres.palabrasNombre(fila.nombre());
+      if (!matriculas.containsKey(palabras)) sinExacta.add(palabras);
+    }
+    var conocidos=sinExacta.isEmpty()?java.util.Set.<List<String>>of():nombresDeEstudiantes(sinExacta);
+    var sugerencias=new HashMap<List<String>,List<Matricula>>();
+    var revision=new RevisionImportacion(anio);
     var resultado=new ArrayList<RevisionFila>();
     for (var fila:filas) {
-      String nombre=ImportacionTalleres.claveNombre(fila.nombre());
-      var candidatos=matriculas.getOrDefault(nombre,List.of());
-      var matricula=candidatos.size()==1?candidatos.getFirst():null;
-      for (String nombreTaller:fila.talleres().isEmpty()?List.of(""):fila.talleres()) {
+      var palabras=ImportacionTalleres.palabrasNombre(fila.nombre());
+      var exactas=matriculas.getOrDefault(palabras,List.of());
+      Matricula elegida=fila.error()==null && exactas.size()==1?exactas.getFirst():null;
+      List<Matricula> candidatos=exactas;
+      String error=fila.error();
+      if (error==null && exactas.isEmpty()) {
+        if (conocidos.contains(palabras)) error="El estudiante no tiene una matrícula elegible en el periodo seleccionado.";
+        else {
+          candidatos=sugerencias.computeIfAbsent(palabras,clave->sugerirMatriculas(clave,matriculas));
+          error=candidatos.isEmpty()?"Estudiante no encontrado.":"Estudiante no encontrado. Revisa las sugerencias.";
+        }
+      } else if (error==null && exactas.size()>1) {
+        error="Coincidencia ambigua: hay varias matrículas con ese nombre en el periodo.";
+      }
+      var talleresFila=fila.talleres().isEmpty()?List.of(""):fila.talleres();
+      resultado.addAll(revision.validar(fila.numero(),fila.nombre(),talleresFila,elegida,candidatos,error));
+    }
+    return resultado;
+  }
+
+  @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+  public List<RevisionFila> corregirImportacion(int anio,int fila,UUID idMatricula,List<String> talleresFila) {
+    if (fila<2 || fila>501 || idMatricula==null || talleresFila==null || talleresFila.isEmpty()
+        || talleresFila.size()>1000 || talleresFila.stream().anyMatch(t->t==null || t.length()>1500))
+      throw invalido("La fila de importación no es válida.");
+    var candidatas=db.query(MATRICULAS+" AND m.id=?",MATRICULA,anio,idMatricula);
+    if (candidatas.isEmpty())
+      throw invalido("La matrícula elegida no es elegible en el periodo seleccionado.");
+    var matricula=candidatas.getFirst();
+    return new RevisionImportacion(anio).validar(fila,matricula.nombre(),talleresFila,matricula,List.of(matricula),null);
+  }
+
+  private record Sugerencia(int distancia,List<Matricula> candidatas) {}
+
+  private static List<Matricula> sugerirMatriculas(List<String> palabras,Map<List<String>,List<Matricula>> matriculas) {
+    return matriculas.entrySet().stream()
+        .map(e->new Sugerencia(ImportacionTalleres.distanciaSugerencia(palabras,e.getKey()),e.getValue()))
+        .filter(s->s.distancia()!=Integer.MAX_VALUE)
+        .sorted(java.util.Comparator.comparingInt(Sugerencia::distancia))
+        .flatMap(s->s.candidatas().stream()).limit(8).toList();
+  }
+
+  private java.util.Set<List<String>> nombresDeEstudiantes(java.util.Set<List<String>> buscados) {
+    var nombres=new HashSet<List<String>>();
+    db.query("""
+        SELECT p.nombres,p.apellidos FROM per_personas p
+        WHERE EXISTS(SELECT 1 FROM per_condiciones c WHERE c.persona_id=p.id AND c.tipo='ESTUDIANTE')
+           OR EXISTS(SELECT 1 FROM mat_matriculas m WHERE m.persona_id=p.id)
+        """,r->{
+          var palabras=ImportacionTalleres.palabrasNombre(r.getString(1)+" "+r.getString(2));
+          if (buscados.contains(palabras)) nombres.add(palabras);
+        });
+    return nombres;
+  }
+
+  private final class RevisionImportacion {
+    private final Map<String,Taller> catalogo=new HashMap<>();
+    private final java.util.Set<String> talleresRegistrados;
+    private final java.util.Set<Clave> existentes;
+    private final java.util.Set<Clave> vistos=new HashSet<>();
+
+    private RevisionImportacion(int anio) {
+      talleres(anio).forEach(t->catalogo.put(ImportacionTalleres.clave(t.nombre()),t));
+      talleresRegistrados=new HashSet<>(db.queryForList("SELECT nombre FROM doc_talleres",String.class)
+          .stream().map(ImportacionTalleres::clave).toList());
+      existentes=new HashSet<>(db.query("""
+          SELECT estudiante_id,taller_id FROM doc_certificados_taller WHERE anio=? AND retirado_en IS NULL
+          """,(r,n)->new Clave(r.getObject(1,UUID.class),r.getObject(2,UUID.class)),anio));
+    }
+
+    private List<RevisionFila> validar(int fila,String nombre,List<String> talleresFila,Matricula matricula,
+        List<Matricula> candidatos,String diagnostico) {
+      var resultado=new ArrayList<RevisionFila>();
+      for (String nombreTaller:talleresFila) {
         String claveTaller=ImportacionTalleres.clave(nombreTaller);
         var taller=catalogo.get(claveTaller);
         boolean compatible=taller!=null && (matricula==null || taller.niveles().contains(matricula.nivel()));
-        String error=fila.error();
-        if (error==null && candidatos.isEmpty()) error=conocidos.contains(nombre)
-            ? "El estudiante no tiene una matrícula elegible en el periodo seleccionado." : "Estudiante no encontrado.";
-        if (error==null && candidatos.size()>1) error="Coincidencia ambigua: hay varias matrículas con ese nombre en el periodo.";
+        String error=diagnostico;
+        if (error==null && claveTaller.isEmpty()) error="Indica un taller.";
         if (error==null && taller==null) error=talleresRegistrados.contains(claveTaller)
             ? "El taller no está autorizado para el periodo seleccionado." : "Taller inexistente.";
         if (error==null && !compatible) error="El taller no está autorizado para el nivel de la matrícula.";
@@ -174,26 +242,12 @@ public class CertificadosTaller {
           if (existentes.contains(clave)) error="Ya existe un certificado para el estudiante, taller y periodo.";
           else if (!vistos.add(clave)) error="Esta inscripción se repite en el Excel.";
         }
-        resultado.add(new RevisionFila(fila.numero(),fila.nombre(),matricula==null?null:matricula.nivel(),
+        resultado.add(new RevisionFila(fila,nombre,matricula==null?null:matricula.nivel(),
             matricula==null?null:matricula.grado(),matricula==null?null:matricula.seccion(),
-            nombreTaller,candidatos,compatible?taller.id():null,error));
+            nombreTaller,matricula,candidatos,compatible?taller.id():null,error));
       }
+      return resultado;
     }
-    return resultado;
-  }
-
-  private java.util.Set<String> nombresDeEstudiantes() {
-    var nombres=new HashSet<String>();
-    db.query("""
-        SELECT p.nombres,p.apellidos FROM per_personas p
-        WHERE EXISTS(SELECT 1 FROM per_condiciones c WHERE c.persona_id=p.id AND c.tipo='ESTUDIANTE')
-        """,r->{ nombres.addAll(clavesNombre(r.getString(1),r.getString(2))); });
-    return nombres;
-  }
-
-  private static java.util.Set<String> clavesNombre(String nombres,String apellidos) {
-    return new HashSet<>(List.of(ImportacionTalleres.claveNombre(nombres+" "+apellidos),
-        ImportacionTalleres.claveNombre(apellidos+" "+nombres),ImportacionTalleres.claveNombre(apellidos+","+nombres)));
   }
 
   public List<Seccion> secciones(int anio) {

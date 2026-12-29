@@ -205,10 +205,12 @@ class IncorporacionSiagieTest {
         List.of("Pérez de la Peña, Álvaro José","Francés"),
         List.of(" perez\u00a0de   la peña \u202f,\u2003alvaro jose ","Robótica"),
         List.of("Pérez de la Peña, Álvaro","Ajedrez"),
-        List.of("Pérez, de la Peña Álvaro José","Ajedrez"),
-        List.of("Pérez de la Peña,, Álvaro José","Ajedrez")));
+        List.of("Pérez de la Peña, José Álvaro","Ajedrez"),
+        List.of("José Álvaro Peña de la Pérez","Ajedrez"),
+        List.of("Jose Peñá   Pérez Álbaro, de la","Francés, Robótica"),
+        List.of("Persona Ficticia Sin Registro","Francés")));
     mvc.perform(multipart(ruta).file(archivo).param("anio","2026").with(coordinacion).with(csrf()))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(9))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(12))
         .andExpect(jsonPath("$[0].error").doesNotExist()).andExpect(jsonPath("$[1].error").doesNotExist())
         .andExpect(jsonPath("$[2].error").doesNotExist())
         .andExpect(jsonPath("$[2].candidatos[0].id").value(matricula.toString()))
@@ -217,9 +219,16 @@ class IncorporacionSiagieTest {
         .andExpect(jsonPath("$[3].error").value("Esta inscripción se repite en el Excel."))
         .andExpect(jsonPath("$[4].error").value("Esta inscripción se repite en el Excel."))
         .andExpect(jsonPath("$[5].error").value("Esta inscripción se repite en el Excel."))
-        .andExpect(jsonPath("$[6].error").value("Estudiante no encontrado."))
-        .andExpect(jsonPath("$[7].error").value("Estudiante no encontrado."))
-        .andExpect(jsonPath("$[8].error").value("Estudiante no encontrado."));
+        .andExpect(jsonPath("$[6].matricula").doesNotExist())
+        .andExpect(jsonPath("$[6].candidatos[0].id").value(matricula.toString()))
+        .andExpect(jsonPath("$[6].error").value("Estudiante no encontrado. Revisa las sugerencias."))
+        .andExpect(jsonPath("$[7].matricula.id").value(matricula.toString()))
+        .andExpect(jsonPath("$[8].matricula.id").value(matricula.toString()))
+        .andExpect(jsonPath("$[9].matricula").doesNotExist())
+        .andExpect(jsonPath("$[9].candidatos[0].id").value(matricula.toString()))
+        .andExpect(jsonPath("$[10].matricula").doesNotExist())
+        .andExpect(jsonPath("$[11].error").value("Estudiante no encontrado."))
+        .andExpect(jsonPath("$[11].candidatos").isEmpty());
     mvc.perform(multipart(ruta).file(archivo).param("anio","2027").with(coordinacion).with(csrf()))
         .andExpect(status().isOk()).andExpect(jsonPath("$[2].candidatos").isEmpty())
         .andExpect(jsonPath("$[2].error").value("El estudiante no tiene una matrícula elegible en el periodo seleccionado."));
@@ -228,8 +237,56 @@ class IncorporacionSiagieTest {
     var resultado=certificados.revisar(2026,new java.io.ByteArrayInputStream(excelTalleres(
         List.of("Pérez de la Peña, Álvaro José","Ajedrez")))).getFirst();
     assertEquals(2,resultado.candidatos().size());
+    assertNull(resultado.matricula());
     assertNull(resultado.grado());
     assertTrue(resultado.error().startsWith("Coincidencia ambigua"));
+  }
+
+  @Test void certificadosCorrigenTodosLosTalleresDeUnaFilaRevalidandoPeriodoYDuplicados() throws Exception {
+    String ruta="/api/erp/v1/documentos/certificados-talleres/importar/corregir";
+    var coordinacion=authentication(actor(ACTOR,"COORDINACION"));
+    var direccion=authentication(actor("direccion-sintetica","DIRECCION"));
+    configurar(true);
+    UUID lote=lote(ACTOR,1);
+    diagnostico(lote,1,"90061043","Salas Ponce, Ana Ana Luz","643","K7",null);
+    assertEquals("INCORPORADO",servicio.confirmar(ACTOR,lote,1,false).getFirst().estado());
+    UUID matricula=db.queryForObject("SELECT matricula_id FROM doc_siagie_incorporaciones WHERE lote_id=? AND posicion=1",
+        UUID.class,lote);
+    var exacta=certificados.revisar(2026,new java.io.ByteArrayInputStream(excelTalleres(
+        List.of("Ponce Ana, Luz Ana Salas","Ajedrez")))).getFirst();
+    assertEquals(matricula,exacta.matricula().id());
+    assertNull(exacta.error());
+    var incompleta=certificados.revisar(2026,new java.io.ByteArrayInputStream(excelTalleres(
+        List.of("Ana Luz Ponce Salas","Ajedrez, Robótica"))));
+    assertEquals(2,incompleta.size());
+    for (var combinacion:incompleta) {
+      assertNull(combinacion.matricula());
+      assertEquals(matricula,combinacion.candidatos().getFirst().id());
+    }
+
+    UUID ajedrez=certificados.talleres(2026).stream().filter(t->t.nombre().equals("Ajedrez")).findFirst().orElseThrow().id();
+    certificados.crear(2026,matricula,ajedrez,ACTOR);
+    var datos=Map.of("anio",2026,"fila",2,"matricula",matricula,"talleres",List.of("Ajedrez","Robótica","robotica","Taller inventado"));
+    byte[] cuerpo=json.writeValueAsBytes(datos);
+    mvc.perform(post(ruta).with(coordinacion).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+        .andExpect(status().isForbidden());
+    mvc.perform(post(ruta).with(authentication(actor("estudiante-sintetico","ESTUDIANTE"))).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(cuerpo)).andExpect(status().isForbidden());
+    mvc.perform(post(ruta).with(direccion).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+        .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+        .andExpect(jsonPath("$.length()").value(4))
+        .andExpect(jsonPath("$[0].error").value("Ya existe un certificado para el estudiante, taller y periodo."))
+        .andExpect(jsonPath("$[1].nombre").value(exacta.matricula().nombre()))
+        .andExpect(jsonPath("$[1].matricula.id").value(matricula.toString()))
+        .andExpect(jsonPath("$[1].nivel").value("PRIMARIA"))
+        .andExpect(jsonPath("$[1].grado").value(3)).andExpect(jsonPath("$[1].seccion").value("K7"))
+        .andExpect(jsonPath("$[1].error").doesNotExist())
+        .andExpect(jsonPath("$[2].error").value("Esta inscripción se repite en el Excel."))
+        .andExpect(jsonPath("$[3].error").value("Taller inexistente."));
+    mvc.perform(post(ruta).with(coordinacion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsBytes(Map.of("anio",2027,"fila",2,"matricula",matricula,"talleres",List.of("Ajedrez")))))
+        .andExpect(status().isBadRequest());
+    assertEquals(1L,contar("SELECT count(*) FROM doc_certificados_taller WHERE matricula_id=?",matricula));
   }
 
   @Test void certificadosImportanEmitenPublicanYRestringenLectura() throws Exception {
@@ -320,7 +377,7 @@ class IncorporacionSiagieTest {
         List.of("Érica Modelo","Ajedrez")))).getFirst();
     assertEquals(2,ambiguo.candidatos().size());
     assertTrue(ambiguo.error().startsWith("Coincidencia ambigua"));
-    assertEquals(0L,contar("SELECT count(*) FROM doc_certificados_taller WHERE retirado_en IS NULL"));
+    assertEquals(0L,contar("SELECT count(*) FROM doc_certificados_taller WHERE matricula_id=? AND retirado_en IS NULL",matricula));
 
     Map<String,byte[]> objetos=new ConcurrentHashMap<>();
     org.mockito.Mockito.doAnswer(i->{objetos.put(i.getArgument(1),i.getArgument(3)); return null;})
