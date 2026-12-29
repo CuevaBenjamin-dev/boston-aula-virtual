@@ -116,4 +116,4 @@ El propietario confirmó que el módulo ya está activo en producción. La corre
 | Análisis funcional | Completada | SIAGIE estructura apellidos y nombres. Se conserva la corrección manual ante ambigüedad. |
 | Arquitectura | Completada | ERP API y ERP Web, con el contrato de importación y el esquema existentes. |
 | Implementación | Completada | Normalización exacta, claves estructuradas y estilos institucionales reutilizados. |
-| Verificación y pruebas | En progreso | Compilación, 46 pruebas focalizadas y Chrome en piloto aprobados. ERP API y ERP Web activos en producción. Pendiente la verificación autenticada de revisión Excel y plantilla. |
+| Verificación y pruebas | En progreso | Compilación, 46 pruebas focalizadas y Chrome en piloto aprobados. ERP API y ERP Web activos. Revisión con matrícula real aprobada en producción. Pendiente la activación de la plantilla oficial 2026. |

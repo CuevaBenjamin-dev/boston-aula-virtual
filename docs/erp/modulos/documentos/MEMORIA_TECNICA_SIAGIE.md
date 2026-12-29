@@ -484,3 +484,5 @@ Commit de aplicación `ed730a0a506a4844693100b2c0eec0f202f1f014`. [Workflow de d
 | ERP Web | `sha256:61ee8b1ee9b4e6914f7e3b093b76ba93a701e785ad1fd58d1bc91a2a57d17be7` |
 
 Pasaron 38 pruebas web, ocho pruebas focalizadas de API y la compilación. Chrome 1440 en el piloto comprobó el Excel con Unicode y varios talleres, los datos académicos, los controles de 28 px, Corregir y Quitar, la selección manual, la consulta y las confirmaciones de publicación, eliminación y retirada. La CI general volvió a registrar únicamente la aserción histórica de `confirmaPorLoteYEnParaleloSinProyectarHistoriaYPermiteIngresoOrdinario`, presente en el commit base. [CI completa](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52614977767).
+
+La verificación autenticada en producción cruzó una revisión XLSX de dos columnas en memoria con una matrícula elegible del ERP. `APELLIDOS, NOMBRES` devolvió una sola coincidencia con los mismos identificadores, nivel, grado y sección. No se emitieron ni publicaron certificados y no se registró información personal. La consulta privada detectó que la plantilla de geometría 2 para 2026 no estaba activa.
