@@ -90,7 +90,7 @@ class SolicitudesAccesoController {
     boolean historica=matriculas.stream().anyMatch(m -> m.anio()==2026 && List.of("VIGENTE","FINALIZADA").contains(m.estado()));
     if (!"SIN_CUENTA".equals(cuenta) && !ficha.id().toString().equals(dato.path("persona").asText()))
       cuenta="CONFLICTO";
-    boolean elegible=!"NOMBRE_DISTINTO".equals(coincidencia) && historica
+    boolean elegible=historica
         && !List.of("BLOQUEADA","CONFLICTO").contains(cuenta) && (dni.matches("[0-9]{8}") || !"SIN_CUENTA".equals(cuenta));
     return new Estudiante(dni,nombre,ficha,coincidencia,matriculas,libretas,cuenta,elegible);
   }
