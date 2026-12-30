@@ -521,3 +521,27 @@ La revisión productiva de los nueve casos remitidos reprodujo el rechazo de las
 - `apps/erp/api/src/main/java/pe/boston/erp/documentos/api/CertificadosTallerController.java` conserva el multipart `POST /api/erp/v1/documentos/certificados-talleres/importar`. Añade `POST /api/erp/v1/documentos/certificados-talleres/importar/corregir`, con `anio`, `fila`, UUID `matricula` y la lista `talleres`. `corregirImportacion` vuelve a consultar la matrícula, el catálogo y los certificados activos. Los dos contratos requieren sesión ERP, CSRF y devuelven datos privados `no-store`. Son revisiones de solo lectura. La creación y su protección frente a concurrencia siguen en `/crear-lote` y en el índice de unicidad del esquema existente.
 - `apps/erp/web/src/modules/documentos/CertificadosTalleres.tsx` agrupa por carga y número de fila, presenta candidatos sin seleccionarlos y aplica una sola confirmación a todos los talleres de la fila. Muestra el nombre oficial cuando se identifica la matrícula. Las correcciones conservan el catálogo por nivel, las inscripciones válidas y los errores por taller. `repetidasEnRevision` detecta también las combinaciones repetidas entre cargas.
 - Las regresiones están en `apps/erp/api/src/test/java/pe/boston/erp/documentos/IncorporacionSiagieTest.java` y `apps/erp/web/src/modules/documentos/ImportacionCertificados.test.tsx`. El workflow `.github/workflows/produccion.yaml` incluye la prueba de corrección conjunta en el despliegue selectivo de ERP.
+
+### Primer despliegue de la corrección y revisión en producción
+
+Pasaron seis pruebas focalizadas de API, nueve de interfaz local, la compilación del ERP Web y la validación documental. La ejecución selectiva de producción pasó 12 pruebas de API y 15 de interfaz. El commit `add6015403e84355682ce3e18042b5ff5c8ff1f5` quedó activo, sin migraciones. [Workflow 52624779812](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52624779812).
+
+- `api-erp` saludable con `sha256:0f5c6f0f256e6cb75b77151cfdb530184dcbf70d91c2d21e44d313c9c84e2a26`.
+- `erp-web` saludable con `sha256:0052cfc8375b0e38aebcf253b91af8c1d76d4a29a48f83b95056ed9d88ae20e4`. JavaScript y CSS servidos coinciden por SHA-256 con GHCR.
+- ERP, Aula y descubrimiento OIDC respondieron HTTP 200 por HTTPS. La plantilla oficial 2026 sigue activa y la corrección sin sesión se rechazó.
+
+Las 26 combinaciones de las capturas se revisaron con Coordinación. Se recuperó la matrícula de dos filas con coincidencia exacta, detectando dos certificados previamente creados y dejando tres combinaciones aptas. Cinco filas ofrecieron sugerencias para sus 15 combinaciones. Otras dos filas, con seis combinaciones, quedaron inicialmente sin sugerencias. Chrome de escritorio a 1440 px confirmó que una sugerencia única requiere selección explícita y que el servidor revalida todos los talleres de la fila en una sola petición. La revisión no emitió ni publicó certificados.
+
+### Diagnóstico focalizado de las dos filas restantes
+
+Las consultas de solo lectura a `GET /api/erp/v1/personas` y `GET /api/erp/v1/documentos/certificados-talleres/matriculas` contrastaron los casos restantes. Una fila tenía una matrícula elegible con dos palabras idénticas y variaciones de una y dos ediciones en las otras dos palabras. La otra fila no arrojó una persona ni matrícula elegible en las búsquedas por palabras completas y combinadas.
+
+`ImportacionTalleres.variacionesCompatibles`, `palabraCercana` y `hastaDosEdiciones` permiten sugerir el primer patrón únicamente si hay al menos dos palabras sustanciales exactas y ambas variantes se pueden emparejar. Se limita la variante de dos ediciones a palabras de al menos cinco caracteres. No cambia el criterio de selección automática ni el contrato de la API. La prueba sintética de incorporación histórica cubre el patrón combinado.
+
+### Resultado final en producción
+
+El ajuste ortográfico pasó las seis pruebas focalizadas de API y las doce verificaciones de API del workflow. El commit `e7d0ef76a56528fcff414273bb7e9539f086fc19` actualizó exclusivamente ERP API, sin migraciones. Quedó saludable con el digest `sha256:9cf5eb2c9c05ca6e64332b0ee55c6b0208c1b1585ed505a0d559ff1c42cbc725`. ERP Web mantuvo el digest `sha256:0052cfc8375b0e38aebcf253b91af8c1d76d4a29a48f83b95056ed9d88ae20e4` y los hashes del JavaScript y del CSS servidos coincidieron con esa imagen. ERP, Aula y el descubrimiento OIDC de Identidad devolvieron HTTP 200. [Workflow 52626379226](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52626379226).
+
+La revisión final autenticada con Coordinación cubrió las nueve filas y 26 combinaciones. Dos filas se identificaron automáticamente. Tres combinaciones quedaron listas y dos se marcaron como certificados existentes. Seis filas, con 18 combinaciones, mostraron candidatos para revisión manual. En una fila, con tres combinaciones, las consultas de Personas y Matrículas no arrojaron una coincidencia verificable. Las comprobaciones productivas se limitaron a la revisión y corrección de solo lectura.
+
+El CI general del primer commit volvió a reproducir el fallo previo de `IncorporacionSiagieTest.confirmaPorLoteYEnParaleloSinProyectarHistoriaYPermiteIngresoOrdinario` al verificar un envío de alta a Identidad. Las pruebas nuevas y los workflows selectivos de producción pasaron. [CI general 52624778738](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52624778738).

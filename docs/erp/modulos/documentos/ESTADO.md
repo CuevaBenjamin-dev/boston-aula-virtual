@@ -127,3 +127,13 @@ El propietario confirmó que el módulo ya está activo en producción. La corre
 | Arquitectura | Completada | Política de acceso compartida en ERP API y ERP Web. Registro privado de Certificados con geometría 2 en el esquema existente. |
 | Implementación | Completada | Commit `4dd4a58`, ERP API y ERP Web saludables en producción. Plantilla, firma y sello reales activos para 2026. [Despliegue 52619102226](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52619102226). |
 | Verificación y pruebas | Completada | 32 pruebas API, 14 web y compilación aprobadas. Chrome y consultas autenticadas con Coordinación en producción. Dirección se verificó con sesiones sintéticas. La activación se comprobó sin emitir certificados reales. [Evidencia técnica](MEMORIA_TECNICA_SIAGIE.md#evidencia-del-despliegue). |
+
+### Importación de talleres con nombres en cualquier orden
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | Excel de dos columnas, coincidencia exacta de palabras en cualquier orden y confirmación de nombres aproximados o ambiguos. |
+| Análisis funcional | Completada | La búsqueda manual acepta fragmentos. La importación anterior solo comparaba tres órdenes fijos. La corrección del estudiante cubre todos los talleres de la fila. |
+| Arquitectura | Completada | Revisión y corrección de solo lectura. Matrículas elegibles del periodo, catálogo y duplicados revalidados en el servidor. Esquema vigente. |
+| Implementación | Completada | ERP Web `add6015` y ERP API `e7d0ef7` activos en producción. |
+| Verificación y pruebas | Completada | Pruebas focalizadas, compilación, Chrome de escritorio y revisión productiva de las nueve filas. Dos coincidencias exactas, seis filas con sugerencias y una sin coincidencia verificable. [Resultados, digests y limitaciones](MEMORIA_TECNICA_SIAGIE.md#resultado-final-en-producción). |
