@@ -612,3 +612,18 @@ El ERP indica **Pendiente de primera activación** o **Cuenta previamente activa
 Las páginas locales de revisión son [Registro familiar de Aula](http://localhost:18188/registrar-estudiante) y [Solicitudes de acceso del ERP](http://127.0.0.1:18189/administracion/solicitudes-acceso). Las pruebas del flujo usan exclusivamente datos sintéticos en el proyecto aislado `bbs-familiar-2026`. No se aplicaron migraciones nuevas ni cambios retroactivos. Las solicitudes anteriores requieren una nueva solicitud con confirmación expresa si la familia quiere cambiar de contraseña.
 
 Validación local con 17 pruebas de Identidad (`CuentasSiagieTest`, `CuentasControllerTest`, `ClaveInicialControllerTest`, `IntegracionCuentasControllerTest`), cinco del ERP (`SolicitudesAccesoControllerTest`, `ArquitecturaModularTest`) y 15 de ERP Web para Asistencia y Documentos. Compilaron ERP Web y Aula Web. En Chrome a 1440 px se confirmó el enlace de WhatsApp, primera activación desde el ERP, ingreso por Aula, aviso privado por hijo, cancelación, aprobación mixta, revocación de la sesión anterior, rechazo de la clave sustituida, ingreso correcto tras seis fallos, rechazo de la solicitud sin cambio de acceso y envío ordinario 2027. También se registró un apoderamiento sintético desde el historial y se comprobó su aparición en Matrículas, sin cuenta ni matrícula para el adulto. `python scripts/validar-docs-erp.py` validó los documentos.
+
+### Lanzamiento consolidado del 30/12/2026
+
+La revisión `ce46eba908837adb76295036baf40f9a8d562f1d` reúne los commits aprobados. Se reutilizaron las 37 pruebas y la validación visual del piloto, se comprobaron los documentos y se prepararon cuatro imágenes `linux/amd64` usando la caché local. Se canceló la ejecución consolidada antes de que obtuviera ejecutor o publicara artefactos. Tras autenticar la publicación alternativa en GHCR, se verificaron los cuatro digests en el registro y se entregó un único manifiesto al desplegador oficial `/opt/sistema-bbs/desplegar.sh no ce46eba908837adb76295036baf40f9a8d562f1d`. [Ejecución de GitHub Actions cancelada](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52821561605).
+
+| Componente | Digest publicado y aplicado por el desplegador |
+|---|---|
+| Identidad | `sha256:0ff332d522b69f9561f7b5220ad48f129cf43291eeee485fb4282b17054e4965` |
+| API ERP | `sha256:530a3446f92b81f18eec0dfeff1d8c97522fc0f485601e5079b471c9b44af71f` |
+| ERP Web | `sha256:abc334803386529fdd6cf65cae67bb9a23bfed2901c86d2d4f0d0aa86c70e436` |
+| Aula Web | `sha256:852d78d48f79ef0894ac689c383230310c02fb2925e92b0b39a6886eb06fdf67` |
+
+El VPS recreó los cuatro contenedores del manifiesto, confirmó su salud y emitió `Despliegue validado` a las 19:35 UTC. El despliegue conservó los volúmenes productivos y guardó la configuración de imágenes anterior mediante el mecanismo de versiones del VPS. Flyway no tenía migraciones nuevas para estas imágenes, por lo que el procedimiento no creó otro respaldo de bases de datos. Las comprobaciones del registro fueron de solo lectura y se reutilizó la evidencia del piloto para el flujo de contraseñas y apoderamiento.
+
+ERP Web sirvió `/assets/index-CpC-ivxE.js` con el apoderamiento y la confirmación de actualización de contraseña. Aula Web sirvió `/assets/index-Bx0VC8is.js` con la ayuda de WhatsApp y el aviso de registro anterior. La configuración OIDC de Identidad respondió HTTP 200. El historial de solicitudes del ERP y los documentos privados de Aula respondieron HTTP 401 sin sesión. Queda solicitado el cotejo de lectura de `version.env` con los contenedores, que requiere el acceso de operador del VPS.
