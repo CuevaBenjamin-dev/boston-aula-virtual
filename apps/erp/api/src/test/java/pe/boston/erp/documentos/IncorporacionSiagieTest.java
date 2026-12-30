@@ -196,9 +196,24 @@ class IncorporacionSiagieTest {
     assertEquals("INCORPORADO",servicio.confirmar(ACTOR,lote,2,false).getFirst().estado());
     assertEquals("REVISION",servicio.confirmar(ACTOR,lote,3,false).getFirst().estado());
     assertEquals("REVISION",servicio.confirmar(ACTOR,lote,4,false).getFirst().estado());
+    db.update("UPDATE doc_lotes_siagie SET modo_publicacion='AUTOMATICA' WHERE id=?",lote);
+    db.update("""
+        INSERT INTO doc_siagie_proceso(lote_id,posicion,estado,motivo)
+        VALUES (?,3,'REVISION','Revisión de otro original'),(?,5,'REVISION','Documento pendiente')
+        """,lote,lote);
     var actor=authentication(actor(ACTOR,"COORDINACION"));
-    mvc.perform(post(RUTA+"/"+lote+"/archivos/5/incorporar").with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+    String posicion=RUTA+"/"+lote+"/archivos/5/incorporar";
+    mvc.perform(post(posicion).with(authentication(actor("otro-operador","COORDINACION"))).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"codigoComoCe\":true}"))
+        .andExpect(status().isNotFound());
+    mvc.perform(post(posicion).with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{}")).andExpect(status().isConflict());
+    mvc.perform(post(posicion).with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
       .content("{\"codigoComoCe\":true}")).andExpect(status().isOk()).andExpect(jsonPath("$[0].estado").value("INCORPORADO"));
+    mvc.perform(post(posicion).with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"codigoComoCe\":true}")).andExpect(status().isOk()).andExpect(jsonPath("$[0].estado").value("INCORPORADO"));
+    assertEquals(1L,contar("SELECT count(*) FROM doc_siagie_proceso WHERE lote_id=? AND posicion=5 AND estado='EN_COLA' AND motivo IS NULL",lote));
+    assertEquals(1L,contar("SELECT count(*) FROM doc_siagie_proceso WHERE lote_id=? AND posicion=3 AND estado='REVISION' AND motivo='Revisión de otro original'",lote));
     UUID persona=db.queryForObject("SELECT persona_id FROM doc_siagie_estudiantes WHERE codigo_siagie=?",UUID.class,codigo);
     assertEquals(0L,contar("SELECT count(*) FROM per_documentos WHERE persona_id=?",persona));
     assertEquals(1L,contar("SELECT count(*) FROM per_identificaciones_provisionales WHERE persona_id=?",persona));

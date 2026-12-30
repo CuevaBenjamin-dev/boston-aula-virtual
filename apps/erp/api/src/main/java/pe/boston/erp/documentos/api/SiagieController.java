@@ -63,8 +63,9 @@ public class SiagieController {
   public ResponseEntity<List<Resultado>> incorporarArchivo(@PathVariable UUID id, @PathVariable int posicion,
       @RequestBody ConfirmarTutor datos, Authentication auth) {
     String responsable=actor(auth);
-    soloDiagnostico(responsable,id);
-    return privado(HttpStatus.OK, incorporacion.confirmar(responsable,id,posicion,Boolean.TRUE.equals(datos.aceptarTutor()),Boolean.TRUE.equals(datos.codigoComoCe())));
+    boolean codigoComoCe=Boolean.TRUE.equals(datos.codigoComoCe());
+    if (!codigoComoCe) soloDiagnostico(responsable,id);
+    return privado(HttpStatus.OK, incorporacion.confirmar(responsable,id,posicion,Boolean.TRUE.equals(datos.aceptarTutor()),codigoComoCe));
   }
 
   @PostMapping

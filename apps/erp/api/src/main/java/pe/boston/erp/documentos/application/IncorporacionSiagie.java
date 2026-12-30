@@ -101,7 +101,11 @@ public class IncorporacionSiagie {
     List<Resultado> salida=new ArrayList<>();
     for (int numero : posiciones) {
       try {
-        tx.executeWithoutResult(s -> incorporar(actor,id,numero,posicion!=null && aceptarTutor,null,codigoComoCe));
+        tx.executeWithoutResult(s -> {
+          if (codigoComoCe) bloquearProcesamiento(id,numero);
+          incorporar(actor,id,numero,posicion!=null && aceptarTutor,null,codigoComoCe);
+          if (codigoComoCe) reanudarLibreta(id,numero);
+        });
         salida.add(new Resultado(numero,"INCORPORADO",null,null,null));
       } catch (ResponseStatusException e) {
         salida.add(new Resultado(numero,"REVISION",e.getReason(),null,null));
@@ -110,6 +114,26 @@ public class IncorporacionSiagie {
       }
     }
     return salida;
+  }
+
+  private void bloquearProcesamiento(UUID lote,int posicion) {
+    db.update("""
+        INSERT INTO doc_siagie_proceso(lote_id,posicion)
+        SELECT a.lote_id,a.posicion FROM doc_archivos_siagie a JOIN doc_lotes_siagie l ON l.id=a.lote_id
+        WHERE a.lote_id=? AND a.posicion=? AND l.modo_publicacion IS NOT NULL
+          AND a.estado IN ('DIAGNOSTICADO','REVISION')
+        ON CONFLICT DO NOTHING
+        """,lote,posicion);
+    // Respeta el orden de bloqueo del procesador de libretas antes del alta histórica.
+    db.query("SELECT posicion FROM doc_siagie_proceso WHERE lote_id=? AND posicion=? FOR UPDATE",r -> {},lote,posicion);
+  }
+
+  private void reanudarLibreta(UUID lote,int posicion) {
+    db.update("""
+        UPDATE doc_siagie_proceso p SET estado='EN_COLA',motivo=NULL,siguiente_en=now(),intentos=0
+        WHERE p.lote_id=? AND p.posicion=? AND p.estado IN ('TUTOR','FIRMAS','CUENTAS','GEOMETRIA','REVISION','ERROR')
+          AND NOT EXISTS (SELECT 1 FROM doc_siagie_ediciones e WHERE (e.lote_id,e.posicion)=(p.lote_id,p.posicion))
+        """,lote,posicion);
   }
 
   void incorporar(String actor,UUID id,int posicion,boolean aceptarTutor) {
@@ -126,8 +150,11 @@ public class IncorporacionSiagie {
       throw conflicto("La incorporación excepcional 2026 está deshabilitada");
     // Serializa el flujo excepcional. Las claves únicas protegen los vínculos persistentes.
     db.query("SELECT pg_advisory_xact_lock(2026,31415)",r -> {});
-    if (existe("SELECT EXISTS(SELECT 1 FROM doc_siagie_incorporaciones WHERE lote_id=? AND posicion=?)",id,posicion))
+    if (existe("SELECT EXISTS(SELECT 1 FROM doc_siagie_incorporaciones WHERE lote_id=? AND posicion=?)",id,posicion)) {
+      if (codigoComoCe && !existe("SELECT EXISTS(SELECT 1 FROM doc_siagie_documentos_declarados WHERE lote_id=? AND posicion=?)",id,posicion))
+        throw conflicto("La libreta ya tiene una incorporación. Verifica su documento antes de regularizarlo");
       return;
+    }
     var filas=db.query("""
         SELECT diagnostico::text FROM doc_archivos_siagie
         WHERE lote_id=? AND posicion=? AND estado IN ('DIAGNOSTICADO','REVISION') FOR UPDATE
