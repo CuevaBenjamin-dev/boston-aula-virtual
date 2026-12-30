@@ -8,7 +8,7 @@ type Solicitud = { id: string; anio: number; recibido: string; apoderado_dni: st
 type Pagina = { total: number; solicitudes: Solicitud[] }
 type Estudiante = {
   dni: string; estado: string; declarado: string; ficha: {id: string; nombre: string} | null; coincidencia: string
-  matriculas: {id: string; anio: number; estado: string}[]; libretas2026: number; cuenta: string; elegible: boolean
+  matriculas: {id: string; anio: number; estado: string}[]; libretas2026: number; cuenta: string; elegible: boolean; previamenteActivada: boolean
 }
 const textos: Record<string,string> = {
   COINCIDE: 'DNI y nombre coinciden', SIN_FICHA: 'Sin ficha institucional', DNI_AMBIGUO: 'DNI ambiguo',
@@ -22,6 +22,7 @@ const textos: Record<string,string> = {
 export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
   const [pagina, cambiarPagina] = useState(0)
   const [historial, setHistorial] = useState(false)
+  const [confirmarActualizacion, setConfirmarActualizacion] = useState(false)
   const [vinculo, setVinculo] = useState<string | null>(null)
   const [fichaAdulto, setFichaAdulto] = useState<string | null>(null)
   const listado = ruta + (historial ? '/resueltas' : '') + '?pagina=' + pagina
@@ -45,7 +46,7 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
   }, [sesion, listado])
 
   async function abrir(solicitud: Solicitud) {
-    setOcupado(true); setError(''); setAviso(''); setVinculo(null)
+    setOcupado(true); setError(''); setAviso(''); setVinculo(null); setConfirmarActualizacion(false)
     try {
       const detalle = await erp<Estudiante[]>(ruta + '/' + solicitud.id, sesion)
       setFoco(solicitud); setEstudiantes(detalle); cambiarAnio(solicitud.anio)
@@ -53,15 +54,19 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
     finally { setOcupado(false) }
   }
 
-  async function resolver(aprobar: boolean) {
+  const elegibleEnAnio = (e: Estudiante) => e.elegible && (anio === 2026 || /^[0-9]{8}$/.test(e.dni))
+  const actualizar = foco?.anio === 2026
+    ? estudiantes?.filter(e => elegibleEnAnio(e) && e.previamenteActivada) ?? [] : []
+
+  async function resolver(aprobar: boolean, actualizaciones?: string[]) {
     if (!foco || ocupado) return
     setOcupado(true); setError('')
     try {
-      const resultados = await erp<Record<string,string>>(ruta + '/' + foco.id, sesion, 'PUT', { aprobar, anio })
+      const resultados = await erp<Record<string,string>>(ruta + '/' + foco.id, sesion, 'PUT', { aprobar, anio, actualizaciones })
       window.dispatchEvent(new Event(solicitudesAccesoActualizadas))
       const resumen = Object.values(resultados).map(estado => textos[estado] ?? estado)
       setAviso(resumen.join(' · '))
-      setFoco(null); setEstudiantes(null)
+      setFoco(null); setEstudiantes(null); setConfirmarActualizacion(false)
       setDatos(await erp<Pagina>(listado, sesion))
     } catch (e) { setError(String(e)) }
     finally { setOcupado(false) }
@@ -96,7 +101,7 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
     <div>
       {foco && estudiantes
         ? <button className="per-secundario" type="button" disabled={ocupado} onClick={() => {
-          setFoco(null); setEstudiantes(null); setError('')
+          setFoco(null); setEstudiantes(null); setError(''); setConfirmarActualizacion(false)
         }}>← Volver a solicitudes</button>
         : <Link className="per-secundario" to={sesion.rol === 'ADMINISTRADOR' ? '/administracion/cuentas' : '/'}>
           {sesion.rol === 'ADMINISTRADOR' ? '← Volver a cuentas' : '← Volver a Inicio'}
@@ -115,7 +120,7 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
           </dl>
           <div>
             <label className="per-campo">Año de la solicitud
-              <select value={anio} disabled={ocupado} onChange={e => cambiarAnio(Number(e.target.value))}>
+              <select value={anio} disabled={ocupado} onChange={e => { cambiarAnio(Number(e.target.value)); setConfirmarActualizacion(false) }}>
                 <option value={2026}>2026</option><option value={2027}>2027</option>
               </select>
             </label>
@@ -141,6 +146,8 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
             </span>) : 'Sin matrícula 2026/2027'}</dd>
             <dt>Documentos 2026</dt><dd>{e.libretas2026 ? `Libretas publicadas: ${e.libretas2026}` : 'Pendiente o sin publicación'}</dd>
             <dt>Cuenta</dt><dd>{textos[e.cuenta]}</dd>
+            {!historial && foco.anio === 2026 && elegibleEnAnio(e) &&
+              <><dt>Tipo de aprobación</dt><dd>{e.previamenteActivada ? 'Cuenta previamente activada' : 'Pendiente de primera activación'}</dd></>}
             {historial && <><dt>Resultado</dt><dd>{textos[e.estado]}</dd></>}
           </dl>
           {historial && puedeAbrirExpediente && e.ficha && ['HABILITADA', 'PERSONALIZADA'].includes(e.estado) &&
@@ -174,9 +181,19 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
         </article>)}</div>
         {!historial && <div className="per-acciones">
           <button className="per-secundario" type="button" disabled={ocupado} onClick={() => void resolver(false)}>Rechazar</button>
-          <button className="boton-principal" type="button" disabled={ocupado || !estudiantes.some(e => e.elegible)}
-            onClick={() => void resolver(true)}>Aprobar tras validación</button>
+          <button className="boton-principal" type="button" disabled={ocupado || !estudiantes.some(elegibleEnAnio)}
+            onClick={() => actualizar.length ? setConfirmarActualizacion(true) : void resolver(true)}>Aprobar tras validación</button>
         </div>}
+        {confirmarActualizacion && <section className="per-aviso" aria-label="Confirmar actualización de contraseña">
+          <p>Estos estudiantes ya tienen acceso o una solicitud aprobada. Al confirmar, se sustituirá su contraseña por la elegida en esta solicitud.</p>
+          <ul>{actualizar.map(e => <li key={e.dni}>{e.ficha?.nombre ?? e.declarado}</li>)}</ul>
+          <div className="per-acciones">
+            <button className="per-secundario" type="button" disabled={ocupado}
+              onClick={() => setConfirmarActualizacion(false)}>Cancelar</button>
+            <button className="boton-principal" type="button" disabled={ocupado || actualizar.length === 0}
+              onClick={() => void resolver(true, actualizar.map(e => e.dni))}>Aprobar y actualizar contraseña</button>
+          </div>
+        </section>}
       </section>
     </> : <section className="per-panel">
       <header className="per-panel-cabecera"><h3>{historial ? "Solicitudes aprobadas" : "Solicitudes pendientes"}</h3><span>{datos ? datos.total : 'Consultando…'}</span></header>

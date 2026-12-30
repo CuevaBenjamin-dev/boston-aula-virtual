@@ -83,9 +83,9 @@ public class Seguridad {
   }
 
   @Bean UserDetailsService usuarios(JdbcTemplate jdbc) {
-    return nombre -> jdbc.query("SELECT usuario,clave_hash,tipo,activo,developer,bloqueado_hasta FROM cuentas WHERE usuario=?",
+    return nombre -> jdbc.query("SELECT usuario,clave_hash,tipo,activo,developer,bloqueo_administrativo FROM cuentas WHERE usuario=?",
       (rs, n) -> {
-        boolean habilitado = rs.getBoolean("activo") && (rs.getTimestamp("bloqueado_hasta") == null || rs.getTimestamp("bloqueado_hasta").toInstant().isBefore(Instant.now()));
+        boolean habilitado = rs.getBoolean("activo") && !rs.getBoolean("bloqueo_administrativo");
         var roles = new java.util.ArrayList<SimpleGrantedAuthority>();
         roles.add(new SimpleGrantedAuthority("ROLE_" + rs.getString("tipo")));
         if (rs.getBoolean("developer")) roles.add(new SimpleGrantedAuthority("developer.acceder"));
@@ -115,6 +115,19 @@ public class Seguridad {
       else if(scopes instanceof java.util.Collection<?> lista) lista.forEach(s -> authorities.add(new SimpleGrantedAuthority("SCOPE_"+s)));
       return authorities;
     });
+    var loginsSimultaneos=new java.util.concurrent.Semaphore(8);
+    http.addFilterBefore((request,response,chain)->{
+      if (!(request instanceof HttpServletRequest httpRequest) || !"POST".equals(httpRequest.getMethod())
+          || !httpRequest.getRequestURI().equals(httpRequest.getContextPath()+"/login")) {
+        chain.doFilter(request,response);
+        return;
+      }
+      if (!loginsSimultaneos.tryAcquire()) {
+        ((jakarta.servlet.http.HttpServletResponse)response).sendError(429,"Intenta nuevamente");
+        return;
+      }
+      try { chain.doFilter(request,response); } finally { loginsSimultaneos.release(); }
+    },org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
     http.csrf(c -> c.ignoringRequestMatchers("/api/identidad/**"))
       .authorizeHttpRequests(a -> a.requestMatchers("/actuator/health", "/error", "/login", "/restablecer", "/.well-known/**", "/api/identidad/restablecer").permitAll()
       .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/identidad/familiar/solicitudes",
@@ -130,7 +143,7 @@ public class Seguridad {
       .formLogin(f -> f.loginPage("/login").permitAll().failureHandler((request, response, error) -> {
         String usuario = request.getParameter("username");
         if (usuario != null && usuario.length() <= 120) {
-          jdbc.update("UPDATE cuentas SET intentos_fallidos=intentos_fallidos+1, bloqueado_hasta=CASE WHEN intentos_fallidos >= 4 THEN now() + interval '15 minutes' ELSE bloqueado_hasta END WHERE usuario=?", usuario);
+          jdbc.update("UPDATE cuentas SET intentos_fallidos=least(intentos_fallidos,999999)+1 WHERE usuario=?", usuario);
           jdbc.update("INSERT INTO auditoria_seguridad(id,accion,detalle) VALUES (?, 'LOGIN_FALLIDO', ?)", UUID.randomUUID(), usuario);
         }
         response.sendRedirect("/login?error");

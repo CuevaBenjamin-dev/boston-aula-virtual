@@ -10,9 +10,11 @@ type Recibo = {
   repetida: boolean;
   recordatorio: boolean;
   segundos: number;
+  registrosAnteriores?: string[];
 };
 const vacia = (): Persona => ({ dni: "", nombre: "" });
 const claveComprobante = "bbs-solicitud-familiar";
+const claveHistorial = "bbs-comprobantes-familiares";
 const api = "/api/identidad/familiar";
 
 function DatosPersona({
@@ -113,6 +115,7 @@ export default function RegistroFamiliar() {
             setRecibo((previo) => ({
               ...actual,
               repetida: previo?.repetida ?? false,
+              registrosAnteriores: previo?.registrosAnteriores,
             }));
         }
       } catch {
@@ -157,6 +160,7 @@ export default function RegistroFamiliar() {
     setError("");
     setEnviando(true);
     try {
+      const comprobantes = (sessionStorage.getItem(claveHistorial) ?? "").split(",").filter(Boolean);
       const r = await fetch(api + "/solicitudes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -166,6 +170,7 @@ export default function RegistroFamiliar() {
           estudiantes: estudiantes.map((e) => e.datos),
           clave,
           comprobante: sessionStorage.getItem(claveComprobante),
+          ...(anio === 2026 && { comprobantesAnteriores: comprobantes }),
         }),
       });
       if (!r.ok)
@@ -178,6 +183,8 @@ export default function RegistroFamiliar() {
         );
       const recibido: Recibo = await r.json();
       sessionStorage.setItem(claveComprobante, recibido.comprobante);
+      if (anio === 2026) sessionStorage.setItem(claveHistorial,
+        [...new Set([recibido.comprobante, ...comprobantes])].slice(0, 8).join(","));
       setRecibo(recibido);
       setClave("");
       setConfirmacion("");
@@ -234,6 +241,13 @@ export default function RegistroFamiliar() {
                 El colegio verificará los datos antes de habilitar el acceso que
                 corresponda.
               </p>
+              {recibo.anio === 2026 && estudiantes.filter(({ datos }) =>
+                recibo.registrosAnteriores?.includes(datos.dni)).map(({ id, datos }) => (
+                <p className="registro-aviso" key={id}>
+                  <strong>{datos.nombre}.</strong> Este estudiante ya cuenta con un registro de acceso anterior.
+                  Si no recuerdas la contraseña o necesitas actualizarla, el colegio revisará esta nueva solicitud.
+                </p>
+              ))}
               {recibo.anio === 2026 &&
                 (recibo.recordatorio ? (
                   <div className="registro-aviso registro-espera" role="status">
@@ -288,6 +302,14 @@ export default function RegistroFamiliar() {
                 El registro es una solicitud de acceso. La matrícula se realiza
                 en el colegio.
               </p>
+              <section className="registro-aviso" aria-labelledby="registro-ayuda">
+                <strong id="registro-ayuda">¿Necesitas ayuda con tu acceso?</strong>
+                <p className="auth-entry-note">
+                  Si tienes dificultades para registrarte o ingresar al Aula Virtual, comunícate con nosotros
+                  por WhatsApp al <a href="https://wa.me/51923880101"><strong>923 880 101</strong></a>,
+                  mediante mensaje o llamada. Te atenderemos de inmediato.
+                </p>
+              </section>
             </>
           ) : !resumen ? (
             <form className="registro-formulario" onSubmit={revisar}>

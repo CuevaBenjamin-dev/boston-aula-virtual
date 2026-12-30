@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -27,11 +28,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/erp/v1/administracion/solicitudes-acceso")
 class SolicitudesAccesoController {
-  record Decision(int anio,Boolean aprobar) {}
+  record Decision(int anio,Boolean aprobar,Set<String> actualizaciones) {}
   record Matricula(UUID id,int anio,String estado) {}
   record Persona(UUID id,String nombre) {}
   record Estudiante(String dni,String estado,String declarado,Persona ficha,String coincidencia,List<Matricula> matriculas,
-      int libretas2026,String cuenta,boolean elegible) {}
+      int libretas2026,String cuenta,boolean elegible,boolean previamenteActivada) {}
   record Vinculo(String estudiante,boolean verificado,String nombres,String apellidos,String telefono,
       String parentesco,String autorizador,String medio,String referencia) {}
   private final PersonasParaMatriculas personas;
@@ -105,7 +106,7 @@ class SolicitudesAccesoController {
   ResponseEntity<?> detalle(@PathVariable UUID id) { return privada(contrastar(id)); }
 
   @PutMapping("/{id}")
-  ResponseEntity<?> decidir(@PathVariable UUID id,@RequestBody Decision decision) {
+  ResponseEntity<?> decidir(@PathVariable UUID id,@RequestBody Decision decision,Authentication actor) {
     if (decision.aprobar()==null || decision.anio()!=2026 && decision.anio()!=2027)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     Map<String,UUID> elegibles=new LinkedHashMap<>();
@@ -115,8 +116,14 @@ class SolicitudesAccesoController {
       if (elegibles.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
           "La solicitud no contiene estudiantes con acceso documental elegible");
     }
-    return privadaJson(identidad.registroFamiliar("/"+id,
-        Map.of("anio",decision.anio(),"aprobar",decision.aprobar(),"elegibles",elegibles)));
+    var datos=new LinkedHashMap<String,Object>(Map.of("anio",decision.anio(),"aprobar",decision.aprobar(),"elegibles",elegibles));
+    if (decision.aprobar() && decision.actualizaciones()!=null) {
+      if (!elegibles.keySet().containsAll(decision.actualizaciones()))
+        throw new ResponseStatusException(HttpStatus.CONFLICT,"La confirmación incluye un estudiante no elegible");
+      datos.put("actualizaciones",decision.actualizaciones());
+    }
+    if (actor!=null) datos.put("operador",actor.getName());
+    return privadaJson(identidad.registroFamiliar("/"+id,datos));
   }
 
   private List<Estudiante> contrastar(UUID id) {
@@ -137,7 +144,7 @@ class SolicitudesAccesoController {
           WHERE h.persona_id=p.id AND h.codigo_siagie=? AND c.tipo='ESTUDIANTE' AND c.usuario=h.codigo_siagie)
         """,(r,n)->new Persona(r.getObject(1,UUID.class),r.getString(2)),dni,dni);
     if (fichas.size()!=1) return new Estudiante(dni,dato.path("estado").asText(),nombre,null,fichas.isEmpty()?"SIN_FICHA":"DNI_AMBIGUO",
-        List.of(),0,cuenta,false);
+        List.of(),0,cuenta,false,false);
     Persona ficha=fichas.getFirst();
     List<Matricula> matriculas=db.query("""
         SELECT id,anio,estado FROM mat_matriculas WHERE persona_id=? AND anio IN (2026,2027) ORDER BY anio,id
@@ -153,7 +160,7 @@ class SolicitudesAccesoController {
       cuenta="CONFLICTO";
     boolean elegible=historica
         && !List.of("BLOQUEADA","CONFLICTO").contains(cuenta) && (dni.matches("[0-9]{8}") || !"SIN_CUENTA".equals(cuenta));
-    return new Estudiante(dni,dato.path("estado").asText(),nombre,ficha,coincidencia,matriculas,libretas,cuenta,elegible);
+    return new Estudiante(dni,dato.path("estado").asText(),nombre,ficha,coincidencia,matriculas,libretas,cuenta,elegible,dato.path("previamente_activada").asBoolean());
   }
 
   static String coincidenciaNombre(String declarado,String registrado) {

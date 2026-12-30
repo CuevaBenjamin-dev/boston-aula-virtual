@@ -51,6 +51,16 @@ La política v1.53 limita el PDF firmado a superponer imágenes. Se revirtió la
 
 En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional. La matrícula ordinaria conserva su entrega de contraseña temporal y cambio obligatorio. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-excepcional--coordinación-v158).
 
+### Registro familiar 2026 y apoderamientos desde Solicitudes de acceso
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | Apoderamiento validado a partir de una solicitud aprobada y confirmación de contraseña por estudiante. |
+| Análisis funcional | Completada | Primera activación, reactivación de acceso, revocación acotada y eliminación del bloqueo temporal automático. |
+| Arquitectura | Completada | Identidad, API ERP, ERP Web y Aula Web. Contratos existentes ampliados, sin cambios de esquema. |
+| Implementación | Completada | Ambos cambios aprobados y reunidos para un solo despliegue. |
+| Verificación y pruebas | En progreso | 37 pruebas y Chrome de escritorio validados en el piloto. Pendiente cotejo de imágenes y funciones en producción. [Registro familiar y apoderamiento institucional](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-y-apoderamiento-institucional). |
+
 
 ## Certificados de talleres
 

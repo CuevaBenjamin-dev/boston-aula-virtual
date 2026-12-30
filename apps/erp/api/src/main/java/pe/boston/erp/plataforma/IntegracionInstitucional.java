@@ -306,6 +306,8 @@ public class IntegracionInstitucional {
         .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(decision)));
       var respuesta=http.send(solicitud.build(),HttpResponse.BodyHandlers.ofString());
       if (respuesta.statusCode()==200) return json.readTree(respuesta.body());
+      if (respuesta.statusCode()==409) throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.CONFLICT,"Revisa y confirma expresamente la actualización de contraseña");
       if (respuesta.statusCode()==404) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
     } catch (org.springframework.web.server.ResponseStatusException e) { throw e; }
     catch (InterruptedException e) { Thread.currentThread().interrupt(); }

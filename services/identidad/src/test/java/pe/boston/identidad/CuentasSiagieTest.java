@@ -58,7 +58,7 @@ class CuentasSiagieTest {
   @Autowired RegistroFamiliar registroFamiliar;
   private final HttpClient http=HttpClient.newHttpClient();
 
-  @Test void registroFamiliarConciliaHermanosSinExtenderPlazosNiReemplazarClavesExistentes() throws Exception {
+  @Test void registroFamiliarActivaHermanosYReemplazaClavesSoloConConfirmacion() throws Exception {
     var apoderado=new RegistroFamiliar.Persona("00089100","Apoderado Familiar Sintético");
     var primero=new RegistroFamiliar.Persona("00089101","Primer Estudiante Sintético");
     var segundo=new RegistroFamiliar.Persona("00089102","Segundo Estudiante Sintético");
@@ -98,7 +98,14 @@ class CuentasSiagieTest {
         VALUES(?,?,?,'ESTUDIANTE',?,false,true)
         """,UUID.randomUUID(),tercero.dni(),anterior,persona3);
     var aprobacion=new RegistroFamiliar.Decision(2026,true,Map.of(primero.dni(),persona1,segundo.dni(),persona2));
-    assertEquals(Map.of(primero.dni(),"HABILITADA",segundo.dni(),"PERSONALIZADA"),registroFamiliar.decidir(id,aprobacion));
+    assertFalse((Boolean)registroFamiliar.estudiantes(id).getFirst().get("previamente_activada"));
+    assertTrue((Boolean)registroFamiliar.estudiantes(id).getLast().get("previamente_activada"));
+    assertEquals(409,assertThrows(org.springframework.web.server.ResponseStatusException.class,
+        () -> registroFamiliar.decidir(id,aprobacion)).getStatusCode().value());
+    assertEquals(anterior,db.queryForObject("SELECT clave_hash FROM cuentas WHERE usuario=?",String.class,primero.dni()));
+    assertEquals(anterior,db.queryForObject("SELECT clave_hash FROM cuentas WHERE usuario=?",String.class,segundo.dni()));
+    var confirmada=new RegistroFamiliar.Decision(2026,true,aprobacion.elegibles(),java.util.Set.of(segundo.dni()),"direccion-ensayo");
+    assertEquals(Map.of(primero.dni(),"HABILITADA",segundo.dni(),"HABILITADA"),registroFamiliar.decidir(id,confirmada));
     assertEquals("HABILITADA",registroFamiliar.decidir(id,aprobacion).get(primero.dni()));
     assertTrue(db.queryForObject("SELECT activo AND NOT cambio_clave_obligatorio FROM cuentas WHERE usuario=?",Boolean.class,primero.dni()));
     assertTrue(claves.matches(clave,db.queryForObject("SELECT clave_hash FROM cuentas WHERE usuario=?",String.class,primero.dni())));
@@ -106,12 +113,38 @@ class CuentasSiagieTest {
     var ingreso=post(navegador,"/login",Map.of("username",primero.dni(),"password",clave,
         "_csrf",csrf(navegador,"/login")),null);
     assertFalse(ingreso.headers().firstValue("Location").orElseThrow().matches(".*/(?:clave-inicial|login[?]error).*"));
-    assertEquals(anterior,db.queryForObject("SELECT clave_hash FROM cuentas WHERE usuario=?",String.class,segundo.dni()));
+    assertTrue(claves.matches(clave,db.queryForObject("SELECT clave_hash FROM cuentas WHERE usuario=?",String.class,segundo.dni())));
+    var previo=registroFamiliar.enviar(new RegistroFamiliar.Envio(2026,apoderado,java.util.List.of(primero),UUID.randomUUID().toString(),id));
+    assertEquals(java.util.List.of(primero.dni()),previo.registrosAnteriores());
+    assertTrue(registroFamiliar.recibo(previo.comprobante(),false).registrosAnteriores().isEmpty());
+    var otraFamilia=new RegistroFamiliar.Persona("00089105","Otra Familia Sintética");
+    assertTrue(registroFamiliar.enviar(new RegistroFamiliar.Envio(2026,otraFamilia,java.util.List.of(primero),clave,id)).registrosAnteriores().isEmpty());
+    assertTrue(registroFamiliar.enviar(new RegistroFamiliar.Envio(2026,apoderado,java.util.List.of(primero),clave,null)).registrosAnteriores().isEmpty());
+    assertEquals("RECHAZADA",registroFamiliar.decidir(previo.comprobante(),new RegistroFamiliar.Decision(2026,false,Map.of())).get(primero.dni()));
+    assertTrue(claves.matches(clave,usuarios.loadUserByUsername(primero.dni()).getPassword()));
+    String nueva=UUID.randomUUID().toString();
+    var posterior=registroFamiliar.enviar(new RegistroFamiliar.Envio(2026,apoderado,java.util.List.of(primero),nueva,
+        previo.comprobante(),java.util.List.of(id)));
+    assertEquals(java.util.List.of(primero.dni()),posterior.registrosAnteriores());
+    var version=db.queryForObject("SELECT sesion_version FROM cuentas WHERE usuario=?",Long.class,primero.dni());
+    assertEquals("HABILITADA",registroFamiliar.decidir(posterior.comprobante(),new RegistroFamiliar.Decision(2026,true,
+        Map.of(primero.dni(),persona1),java.util.Set.of(primero.dni()),"direccion-ensayo")).get(primero.dni()));
+    assertEquals(version+1,db.queryForObject("SELECT sesion_version FROM cuentas WHERE usuario=?",Long.class,primero.dni()));
+    var nuevoNavegador=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+    assertTrue(post(nuevoNavegador,"/login",Map.of("username",primero.dni(),"password",clave,
+        "_csrf",csrf(nuevoNavegador,"/login")),null).headers().firstValue("Location").orElseThrow().endsWith("/login?error"));
+    assertFalse(post(nuevoNavegador,"/login",Map.of("username",primero.dni(),"password",nueva,
+        "_csrf",csrf(nuevoNavegador,"/login")),null).headers().firstValue("Location").orElseThrow().contains("/login?error"));
     assertEquals(Map.of(tercero.dni(),"BLOQUEADA",cuarto.dni(),"ORIENTACION"),
         registroFamiliar.decidir(mezcla.comprobante(),new RegistroFamiliar.Decision(2026,true,Map.of(tercero.dni(),persona3))));
     assertEquals(anterior,db.queryForObject("SELECT clave_hash FROM cuentas WHERE usuario=?",String.class,tercero.dni()));
     var rechazo=registroFamiliar.enviar(new RegistroFamiliar.Envio(2027,apoderado,java.util.List.of(cuarto),clave,null));
     assertEquals("RECHAZADA",registroFamiliar.decidir(rechazo.comprobante(),new RegistroFamiliar.Decision(2027,false,Map.of())).get(cuarto.dni()));
+    var ordinaria=registroFamiliar.enviar(new RegistroFamiliar.Envio(2027,apoderado,java.util.List.of(primero),clave,id));
+    assertTrue(ordinaria.registrosAnteriores().isEmpty());
+    assertEquals("PERSONALIZADA",registroFamiliar.decidir(ordinaria.comprobante(),
+        new RegistroFamiliar.Decision(2027,true,Map.of(primero.dni(),persona1))).get(primero.dni()));
+    assertTrue(claves.matches(nueva,usuarios.loadUserByUsername(primero.dni()).getPassword()));
     assertEquals(0,db.queryForObject("SELECT count(*) FROM familiar_estudiantes WHERE clave_hash IS NOT NULL",Integer.class));
     assertEquals(new RegistroFamiliar.Conteo(0,0),registroFamiliar.conteo());
     assertEquals(apoderado.nombre(),registroFamiliar.apoderado(id).get("apoderado_nombre"));
@@ -221,7 +254,7 @@ class CuentasSiagieTest {
     assertEquals(401,http.send(documentos,HttpResponse.BodyHandlers.discarding()).statusCode());
   }
 
-  @Test void bloqueaCincoIntentosFallidosConCredencialSintetica() throws Exception {
+  @Test void permiteAcertarTrasIntentosFallidosYRespetaBloqueoAdministrativoEInactividad() throws Exception {
     UUID cuenta=UUID.randomUUID();
     String usuario="estudiante-sintetico-bloqueo", clave="personal-sintetica-bloqueo";
     db.update("INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp) VALUES(?,?,?,'ESTUDIANTE',?)",
@@ -230,9 +263,15 @@ class CuentasSiagieTest {
     for (int i=0;i<5;i++)
       assertTrue(post(navegador,"/login",Map.of("username",usuario,"password","incorrecta","_csrf",csrf(navegador,"/login")),null)
         .headers().firstValue("Location").orElseThrow().endsWith("/login?error"));
-    assertFalse(usuarios.loadUserByUsername(usuario).isEnabled());
-    assertTrue(post(navegador,"/login",Map.of("username",usuario,"password",clave,"_csrf",csrf(navegador,"/login")),null)
+    assertTrue(usuarios.loadUserByUsername(usuario).isEnabled());
+    assertEquals(0,db.queryForObject("SELECT count(*) FROM cuentas WHERE id=? AND bloqueado_hasta IS NOT NULL",Integer.class,cuenta));
+    db.update("UPDATE cuentas SET bloqueado_hasta=now()+interval '10 minutes' WHERE id=?",cuenta);
+    assertFalse(post(navegador,"/login",Map.of("username",usuario,"password",clave,"_csrf",csrf(navegador,"/login")),null)
       .headers().firstValue("Location").orElseThrow().endsWith("/login?error"));
+    db.update("UPDATE cuentas SET bloqueo_administrativo=true WHERE id=?",cuenta);
+    assertFalse(usuarios.loadUserByUsername(usuario).isEnabled());
+    db.update("UPDATE cuentas SET bloqueo_administrativo=false,activo=false WHERE id=?",cuenta);
+    assertFalse(usuarios.loadUserByUsername(usuario).isEnabled());
   }
 
   private String csrf(HttpClient navegador,String ruta) throws Exception {
