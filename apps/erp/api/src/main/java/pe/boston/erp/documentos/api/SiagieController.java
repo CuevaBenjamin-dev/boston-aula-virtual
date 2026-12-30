@@ -25,7 +25,7 @@ import pe.boston.erp.plataforma.AccesoErp;
 @RequestMapping("/api/erp/v1/documentos/siagie/lotes")
 public class SiagieController {
   public record Crear(int cantidad,String modoPublicacion,AmbitoSiagie grupo,Integer esperados,Boolean correcciones) {}
-  public record ConfirmarTutor(boolean aceptarTutor) {}
+  public record ConfirmarTutor(Boolean aceptarTutor,Boolean codigoComoCe) {}
 
   private final LotesSiagie lotes;
   private final IncorporacionSiagie incorporacion;
@@ -64,7 +64,7 @@ public class SiagieController {
       @RequestBody ConfirmarTutor datos, Authentication auth) {
     String responsable=actor(auth);
     soloDiagnostico(responsable,id);
-    return privado(HttpStatus.OK, incorporacion.confirmar(responsable,id,posicion,datos.aceptarTutor()));
+    return privado(HttpStatus.OK, incorporacion.confirmar(responsable,id,posicion,Boolean.TRUE.equals(datos.aceptarTutor()),Boolean.TRUE.equals(datos.codigoComoCe())));
   }
 
   @PostMapping

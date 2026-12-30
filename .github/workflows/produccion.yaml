@@ -7,7 +7,7 @@ on:
       componente:
         description: Componentes a actualizar
         type: choice
-        options: [todos, erp, identidad, api-erp, api-aula, erp-web, frontend]
+        options: [todos, erp, siagie, identidad, api-erp, api-aula, erp-web, frontend]
         default: todos
       solo_verificar:
         description: Verificar el acceso SSH de BBS sin actualizar servicios
@@ -49,6 +49,7 @@ jobs:
           set -euo pipefail
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             if [[ $COMPONENTE == erp ]]; then COMPONENTE="api-erp erp-web"; fi
+            if [[ $COMPONENTE == siagie ]]; then COMPONENTE="identidad api-erp erp-web frontend"; fi
             echo "componentes=$COMPONENTE" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -92,7 +93,7 @@ jobs:
             [[ $COMPONENTE == todos || " $COMPONENTE " == *" $candidato "* ]] || continue
             case "$candidato" in
               identidad) ruta=services/identidad; mvn -B -ntp -f "$ruta/pom.xml" test ;;
-              api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" '-Dtest=ArquitecturaModularTest,AsistenciaMigracionTest,SolicitudesAccesoControllerTest,PersonasHttpTest#autenticacionYPermisosPorOperacionYRecurso,FirmasDocumentalesTest#direccionInstitucionalSeRegistraUnaVezSinFichaYConservaAutorizacionPorVersion,IncorporacionSiagieTest#administracionErpSeLimitaAlRolAdministrador+certificadosCombinanBusquedaDeEstudiantesConGradoYSeccion+certificadosReconocenNombresCompletosDeMatriculasHistoricasSiagie+certificadosCorrigenTodosLosTalleresDeUnaFilaRevalidandoPeriodoYDuplicados+certificadosImportanEmitenPublicanYRestringenLectura+consultaSoloUltimaEdicionPropiaPublicadaInclusoSinMatricula' test ;;
+              api-erp) ruta=apps/erp/api; mvn -B -ntp -f "$ruta/pom.xml" '-Dtest=ArquitecturaModularTest,ImportacionTalleresTest,AsistenciaMigracionTest,SolicitudesAccesoControllerTest,PersonasHttpTest#autenticacionYPermisosPorOperacionYRecurso,FirmasDocumentalesTest#direccionInstitucionalSeRegistraUnaVezSinFichaYConservaAutorizacionPorVersion,IncorporacionSiagieTest#administracionErpSeLimitaAlRolAdministrador+incorporaCodigoSiagieSinInventarDniYRegistraCarnetSoloConDeclaracion+certificadosCombinanBusquedaDeEstudiantesConGradoYSeccion+certificadosReconocenNombresCompletosDeMatriculasHistoricasSiagie+certificadosCorrigenTodosLosTalleresDeUnaFilaRevalidandoPeriodoYDuplicados+certificadosImportanEmitenPublicanYRestringenLectura+consultaSoloUltimaEdicionPropiaPublicadaInclusoSinMatricula' test ;;
               api-aula) ruta=apps/aula/api; mvn -B -ntp -f "$ruta/pom.xml" test ;;
               erp-web) ruta=apps/erp/web; npm ci --prefix "$ruta"; npm run test --prefix "$ruta" -- src/modules/asistencia src/modules/documentos; npm run build --prefix "$ruta" ;;
               frontend) ruta=apps/aula/web; npm ci --prefix "$ruta"; npm run test --prefix "$ruta"; npm run build --prefix "$ruta" ;;

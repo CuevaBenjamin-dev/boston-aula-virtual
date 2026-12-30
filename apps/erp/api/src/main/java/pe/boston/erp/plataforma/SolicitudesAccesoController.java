@@ -49,7 +49,8 @@ class SolicitudesAccesoController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     Map<String,UUID> elegibles=new LinkedHashMap<>();
     if (decision.aprobar()) {
-      for (Estudiante e:contrastar(id)) if (e.elegible()) elegibles.put(e.dni(),e.ficha().id());
+      for (Estudiante e:contrastar(id)) if (e.elegible() && (decision.anio()==2026 || e.dni().matches("[0-9]{8}")))
+        elegibles.put(e.dni(),e.ficha().id());
       if (elegibles.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
           "La solicitud no contiene estudiantes con acceso documental elegible");
     }
@@ -68,9 +69,12 @@ class SolicitudesAccesoController {
   private Estudiante contrastar(JsonNode dato) {
     String dni=dato.path("dni").asText(), nombre=dato.path("nombre").asText(), cuenta=dato.path("cuenta").asText();
     var fichas=db.query("""
-        SELECT DISTINCT p.id,p.nombres||' '||p.apellidos FROM per_personas p JOIN per_documentos d ON p.id=d.persona_id
-        WHERE d.tipo_codigo='DNI' AND d.pais_emisor='PE' AND d.numero_normalizado=? AND d.vigente_hasta IS NULL
-        """,(r,n)->new Persona(r.getObject(1,UUID.class),r.getString(2)),dni);
+        SELECT p.id,p.nombres||' '||p.apellidos FROM per_personas p
+        WHERE EXISTS (SELECT 1 FROM per_documentos d WHERE d.persona_id=p.id
+          AND d.tipo_codigo='DNI' AND d.pais_emisor='PE' AND d.numero_normalizado=? AND d.periodo @> now())
+        OR EXISTS (SELECT 1 FROM doc_siagie_estudiantes h JOIN doc_siagie_cuentas c ON c.persona_id=h.persona_id
+          WHERE h.persona_id=p.id AND h.codigo_siagie=? AND c.tipo='ESTUDIANTE' AND c.usuario=h.codigo_siagie)
+        """,(r,n)->new Persona(r.getObject(1,UUID.class),r.getString(2)),dni,dni);
     if (fichas.size()!=1) return new Estudiante(dni,nombre,null,fichas.isEmpty()?"SIN_FICHA":"DNI_AMBIGUO",
         List.of(),0,cuenta,false);
     Persona ficha=fichas.getFirst();
@@ -86,7 +90,8 @@ class SolicitudesAccesoController {
     boolean historica=matriculas.stream().anyMatch(m -> m.anio()==2026 && List.of("VIGENTE","FINALIZADA").contains(m.estado()));
     if (!"SIN_CUENTA".equals(cuenta) && !ficha.id().toString().equals(dato.path("persona").asText()))
       cuenta="CONFLICTO";
-    boolean elegible=!"NOMBRE_DISTINTO".equals(coincidencia) && historica && !List.of("BLOQUEADA","CONFLICTO").contains(cuenta);
+    boolean elegible=!"NOMBRE_DISTINTO".equals(coincidencia) && historica
+        && !List.of("BLOQUEADA","CONFLICTO").contains(cuenta) && (dni.matches("[0-9]{8}") || !"SIN_CUENTA".equals(cuenta));
     return new Estudiante(dni,nombre,ficha,coincidencia,matriculas,libretas,cuenta,elegible);
   }
 

@@ -18,7 +18,7 @@ public class IntegracionCuentasController {
   public record Cuenta(UUID personaId, String tipo, String usuario, boolean activa,Boolean solicitarAlta) {
     Cuenta(UUID personaId,String tipo,String usuario,boolean activa) { this(personaId,tipo,usuario,activa,null); }
   }
-  public record CuentaSiagie(String usuario) {}
+  public record CuentaSiagie(String usuario,Boolean codigoSiagie) {}
   public record Resultado(UUID cuentaId, String estado,String usuario,String claveTemporal) {
     Resultado(UUID cuentaId,String estado) { this(cuentaId,estado,null,null); }
     @Override public String toString() { return "Resultado[cuentaId="+cuentaId+", estado="+estado+"]"; }
@@ -38,11 +38,11 @@ public class IntegracionCuentasController {
       @RequestBody CuentaSiagie entrada) {
     if (!List.of("DOCENTE","ESTUDIANTE").contains(tipo))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Tipo de cuenta no admitido");
-    if ("ESTUDIANTE".equals(tipo)) return reservarEstudianteSiagie(personaId,entrada.usuario());
+    if ("ESTUDIANTE".equals(tipo)) return reservarEstudianteSiagie(personaId,entrada.usuario(),Boolean.TRUE.equals(entrada.codigoSiagie()));
     UUID existente = cuentaExistente(personaId,tipo);
     if (existente != null) return new Resultado(existente,"REUTILIZADA");
     String usuario = entrada.usuario() == null ? "" : entrada.usuario();
-    String patron = "ESTUDIANTE".equals(tipo) ? "[0-9]{8}" : "[a-z]{2,120}";
+    String patron = "[a-z]{2,120}";
     if (!usuario.matches(patron))
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Identificador inicial inválido");
     UUID id = UUID.randomUUID();
@@ -60,11 +60,11 @@ public class IntegracionCuentasController {
     return new Resultado(id,"CREADA");
   }
 
-  private Resultado reservarEstudianteSiagie(UUID personaId,String usuario) {
+  private Resultado reservarEstudianteSiagie(UUID personaId,String usuario,boolean codigoSiagie) {
+    if (usuario==null || !usuario.matches(codigoSiagie?"[0-9]{1,24}":"[0-9]{8}"))
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Identificador inicial inválido");
     UUID existente=cuentaExistente(personaId,"ESTUDIANTE");
-    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
-    if (usuario==null || !usuario.matches("[0-9]{8}"))
-      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"DNI inicial inválido");
+    if (existente!=null) return reutilizarSiagie(existente,usuario,codigoSiagie);
     UUID id=UUID.randomUUID();
     if (jdbc.update("""
       INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio,resguardo_siagie,origen_siagie)
@@ -74,8 +74,14 @@ public class IntegracionCuentasController {
       return new Resultado(id,"CREADA");
     }
     existente=cuentaExistente(personaId,"ESTUDIANTE");
-    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    if (existente!=null) return reutilizarSiagie(existente,usuario,codigoSiagie);
     throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificador en uso por otra cuenta");
+  }
+
+  private Resultado reutilizarSiagie(UUID cuenta,String usuario,boolean codigoSiagie) {
+    if (codigoSiagie && !usuario.equals(jdbc.queryForObject("SELECT usuario FROM cuentas WHERE id=?",String.class,cuenta)))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta vinculada usa otro identificador");
+    return new Resultado(cuenta,"REUTILIZADA");
   }
 
   Resultado estudianteSiagie(UUID personaId,String usuario,String actor) {
@@ -89,7 +95,7 @@ public class IntegracionCuentasController {
       if (!Boolean.TRUE.equals(actual.get("resguardo_siagie")) || Boolean.TRUE.equals(actual.get("bloqueo_administrativo")))
         return new Resultado(id,"REUTILIZADA");
       String vigente=(String)actual.get("usuario");
-      if (!vigente.matches("[0-9]{8}") || !vigente.equals(usuario))
+      if (!vigente.matches("[0-9]{1,24}") || !vigente.equals(usuario))
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificación en resguardo no coincide");
       boolean reemplazar=claves.matches(vigente,(String)actual.get("clave_hash"));
       String temporal=reemplazar?temporales.generar():null;

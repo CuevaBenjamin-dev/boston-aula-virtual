@@ -102,7 +102,7 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
             {e.elegible ? <span className="per-chip">Acceso documental elegible</span> : <span className="per-texto">Requiere orientación o revisión</span>}
           </div>
           <dl className="per-datos">
-            <dt>DNI</dt><dd>{e.dni}</dd>
+            <dt>Identificador</dt><dd>{e.dni}</dd>
             <dt>Coincidencia</dt><dd>{textos[e.coincidencia]}</dd>
             {e.ficha && <><dt>Ficha institucional</dt><dd>{puedeAbrirExpediente
               ? <Link className="per-volver" to={'/personas/' + e.ficha.id}>{e.ficha.nombre}</Link> : e.ficha.nombre}</dd></>}

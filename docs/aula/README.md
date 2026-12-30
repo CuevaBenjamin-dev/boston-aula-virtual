@@ -13,3 +13,5 @@ La implementación de Aula conserva su API y Web independientes, la base `aula_b
 El objetivo gradual para la API es `plataforma`, `integraciones`, `academico`, `actividades`, `recursos`, `clases`, `comunicacion` y `perfil`; para Web es `app`, `features`, `shared` y `styles`. Son paquetes internos, no servicios o bases nuevos. Solo `integraciones` y `app/navegacion.ts` se extrajeron en Aula 01.
 
 La sincronización heredada consulta `/api/erp/v1/eventos`, ruta ausente en el ERP nuevo revisado. Las cuentas y cursos solicitados por el ERP siguen pendientes de un contrato operativo. También falta la lectura histórica del estudiante con matrícula finalizada y la conciliación de administración heredada. Véase el informe Aula 01 para riesgos, límites y siguientes incrementos. La [documentación histórica de Aula](../historico/mapa-funcional-y-casos-pendientes.md) aporta contexto, pero debe contrastarse con el código vigente.
+
+En el registro familiar excepcional de 2026, el campo del estudiante admite DNI o código SIAGIE. Aula mantiene la autenticación federada y la titularidad documental mediante la referencia ERP. El DNI del apoderado conserva su validación habitual.

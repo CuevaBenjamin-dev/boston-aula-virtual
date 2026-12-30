@@ -19,21 +19,23 @@ function DatosPersona({
   titulo,
   datos,
   cambiar,
+  codigoEstudiantil = false,
 }: {
   titulo: string;
   datos: Persona;
   cambiar: (datos: Persona) => void;
+  codigoEstudiantil?: boolean;
 }) {
   return (
     <fieldset className="registro-campos">
       <legend>{titulo}</legend>
       <label>
-        DNI
+        {codigoEstudiantil ? "DNI o código del estudiante" : "DNI"}
         <input
           required
-          pattern="[0-9]{8}"
+          pattern={codigoEstudiantil ? "[0-9]{1,24}" : "[0-9]{8}"}
           inputMode="numeric"
-          maxLength={8}
+          maxLength={codigoEstudiantil ? 24 : 8}
           value={datos.dni}
           onChange={(e) => cambiar({ ...datos, dni: e.target.value })}
         />
@@ -64,7 +66,7 @@ function ResumenPersona({
       <dt>{titulo}</dt>
       <dd>
         <strong>{persona.nombre}</strong>
-        <small>DNI {persona.dni}</small>
+        <small>Identificador {persona.dni}</small>
       </dd>
     </div>
   );
@@ -129,7 +131,7 @@ export default function RegistroFamiliar() {
     const dnis = estudiantes.map((e) => e.datos.dni);
     if (new Set(dnis).size !== dnis.length || dnis.includes(apoderado.dni)) {
       setError(
-        "Cada estudiante debe tener un DNI distinto al de los demás y al del apoderado.",
+        "Cada estudiante debe tener un identificador distinto al de los demás y al del apoderado.",
       );
       return;
     }
@@ -171,7 +173,7 @@ export default function RegistroFamiliar() {
           r.status === 429
             ? "Hay demasiados envíos. Intenta nuevamente en un minuto."
             : r.status === 400
-              ? "Revisa los DNI y escribe los nombres y apellidos completos."
+              ? "Revisa los identificadores y escribe los nombres y apellidos completos."
               : "No se pudo enviar. Intenta nuevamente.",
         );
       const recibido: Recibo = await r.json();
@@ -256,7 +258,7 @@ export default function RegistroFamiliar() {
                   </div>
                 ))}
               <p className="auth-entry-note">
-                Cuando el colegio confirme el acceso, inicia sesión con el DNI
+                Cuando el colegio confirme el acceso, inicia sesión con el DNI o el código
                 del estudiante.
               </p>
             </>
@@ -307,6 +309,7 @@ export default function RegistroFamiliar() {
               {estudiantes.map((estudiante, i) => (
                 <div className="registro-estudiante" key={estudiante.id}>
                   <DatosPersona
+                    codigoEstudiantil={anio === 2026}
                     titulo={`Estudiante ${i + 1}`}
                     datos={estudiante.datos}
                     cambiar={(datos) =>

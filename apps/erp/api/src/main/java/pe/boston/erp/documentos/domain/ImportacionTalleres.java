@@ -26,71 +26,100 @@ public final class ImportacionTalleres {
         .replaceAll("\\p{M}+","").replaceAll("(?U)\\s+"," ").strip().toLowerCase(Locale.ROOT);
   }
 
-  public static List<String> palabrasNombre(String texto) {
-    return java.util.Arrays.stream(clave(texto).split("[ ,，]+"))
-        .filter(palabra -> !palabra.isEmpty()).sorted().toList();
+  private static List<String> tokens(String texto) {
+    return java.util.Arrays.stream(clave(texto).split("[^\\p{L}\\p{N}]+"))
+        .filter(palabra -> !palabra.isEmpty()).toList();
   }
 
-  /** Ordena sugerencias usando diferencias pequeñas. El resultado nunca identifica a un estudiante. */
-  public static int distanciaSugerencia(List<String> entrada,List<String> oficial) {
-    var escritas=new ArrayList<String>();
-    var registradas=new ArrayList<String>();
-    int i=0,j=0,iguales=0;
-    while (i<entrada.size() && j<oficial.size()) {
-      int orden=entrada.get(i).compareTo(oficial.get(j));
-      if (orden<0) escritas.add(entrada.get(i++));
-      else if (orden>0) registradas.add(oficial.get(j++));
-      else {
-        if (entrada.get(i).length()>=3) iguales++;
-        i++; j++;
+  public static List<String> palabrasNombre(String texto) {
+    return tokens(texto).stream().sorted().toList();
+  }
+
+  public record Afinidad(int puntuacion,List<String> evidencias) {}
+  private record Palabra(String texto,boolean apellido) {}
+  private record Par(int entrada,int oficial,int peso,int ediciones) {}
+
+  /** Pondera coincidencias por palabra y por componente del nombre oficial. Solo genera sugerencias. */
+  public static Afinidad comparar(String original,String nombres,String apellidos) {
+    var entrada=tokens(original);
+    var oficial=new ArrayList<Palabra>();
+    tokens(apellidos).forEach(t->oficial.add(new Palabra(t,true)));
+    tokens(nombres).forEach(t->oficial.add(new Palabra(t,false)));
+    if (entrada.isEmpty() || oficial.isEmpty()) return new Afinidad(0,List.of());
+
+    var pares=new ArrayList<Par>();
+    for (int i=0;i<entrada.size();i++) for (int j=0;j<oficial.size();j++) {
+      String a=entrada.get(i), b=oficial.get(j).texto();
+      if (a.equals(b)) {
+        pares.add(new Par(i,j,a.length()>=3?10:2,0));
+      } else if (Math.min(a.length(),b.length())>=3 && a.length()<=40 && b.length()<=40) {
+        int limite=Math.min(a.length(),b.length())>=5?2:1;
+        if (Math.abs(a.length()-b.length())>limite) continue;
+        int distancia=distancia(a,b);
+        if (distancia<=limite) pares.add(new Par(i,j,distancia==1?7:5,distancia));
       }
     }
-    escritas.addAll(entrada.subList(i,entrada.size()));
-    registradas.addAll(oficial.subList(j,oficial.size()));
-    int diferencias=escritas.size()+registradas.size();
-    if (iguales>=2 && diferencias>0 && diferencias<=2 && (escritas.isEmpty() || registradas.isEmpty()))
-      return diferencias;
-    if (iguales>=1 && diferencias==2 && escritas.size()==1 && registradas.size()==1
-        && variacionMenor(escritas.getFirst(),registradas.getFirst())) return 1;
-    if (iguales>=2 && diferencias==3 && !escritas.isEmpty() && !registradas.isEmpty()
-        && escritas.stream().anyMatch(a -> registradas.stream().anyMatch(b -> variacionMenor(a,b)))) return 2;
-    if (iguales>=2 && escritas.size()==2 && registradas.size()==2
-        && (variacionesCompatibles(escritas.get(0),registradas.get(0),escritas.get(1),registradas.get(1))
-          || variacionesCompatibles(escritas.get(0),registradas.get(1),escritas.get(1),registradas.get(0))))
-      return 2;
-    if (iguales>=3 && escritas.size()==1 && registradas.size()==1) return 3;
-    return Integer.MAX_VALUE;
+    pares.sort(java.util.Comparator.comparingInt(Par::peso).reversed()
+        .thenComparing(p->!oficial.get(p.oficial()).apellido()));
+    var usadas=new boolean[entrada.size()];
+    var vinculadas=new boolean[oficial.size()];
+    var evidencias=new ArrayList<String>();
+    int apellidosExactos=0,nombresExactos=0,apellidosCercanos=0,nombresCercanos=0,peso=0;
+    var diferencias=new ArrayList<String>();
+    for (var par:pares) {
+      if (usadas[par.entrada()] || vinculadas[par.oficial()]) continue;
+      usadas[par.entrada()]=true;
+      vinculadas[par.oficial()]=true;
+      peso+=par.peso();
+      var palabra=oficial.get(par.oficial());
+      if (par.ediciones()==0 && palabra.texto().length()>=3) {
+        if (palabra.apellido()) apellidosExactos++; else nombresExactos++;
+      } else if (par.ediciones()>0) {
+        if (palabra.apellido()) apellidosCercanos++; else nombresCercanos++;
+        diferencias.add(entrada.get(par.entrada())+" → "+palabra.texto()
+            +" ("+par.ediciones()+(par.ediciones()==1?" edición)":" ediciones)"));
+      }
+    }
+    int exactas=apellidosExactos+nombresExactos;
+    int nombresVinculados=nombresExactos+nombresCercanos;
+    int apellidosVinculados=apellidosExactos+apellidosCercanos;
+    // Dos palabras sustanciales exactas, al menos una de cada componente o dos apellidos
+    // con apoyo en un prenombre. Un nombre común o dos apellidos solos no bastan.
+    boolean evidencia=exactas>=2 && apellidosVinculados>=1 && nombresVinculados>=1
+        && (apellidosVinculados>=2 || nombresVinculados>=2);
+    if (apellidosExactos>0) evidencias.add(apellidosExactos+" coincidencias exactas en palabras de apellidos");
+    if (nombresExactos>0) evidencias.add(nombresExactos+" coincidencias exactas en palabras de nombres");
+    if (!diferencias.isEmpty()) evidencias.add("Diferencias de escritura: "+String.join(", ",diferencias));
+    var omitidas=new ArrayList<String>();
+    var adicionales=new ArrayList<String>();
+    for (int k=0;k<oficial.size();k++) if (!vinculadas[k]) omitidas.add(oficial.get(k).texto());
+    for (int k=0;k<entrada.size();k++) if (!usadas[k]) adicionales.add(entrada.get(k));
+    if (!omitidas.isEmpty()) evidencias.add("Solo en ERP: "+String.join(", ",omitidas));
+    if (!adicionales.isEmpty()) evidencias.add("Solo en Excel: "+String.join(", ",adicionales));
+    if (omiteOrden(entrada,tokens(nombres+" "+apellidos))) evidencias.add("El orden de las palabras es diferente.");
+    int cobertura=20*peso/(entrada.size()+oficial.size());
+    return new Afinidad(evidencia && adicionales.size()<=2 && cobertura>=42
+        ? cobertura+4*apellidosExactos+2*nombresExactos : 0,List.copyOf(evidencias));
   }
 
-  private static boolean variacionMenor(String a,String b) {
-    if (Math.min(a.length(),b.length())<3 || Math.abs(a.length()-b.length())>1) return false;
-    if (a.length()>b.length()) return variacionMenor(b,a);
-    int i=0;
-    while (i<a.length() && a.charAt(i)==b.charAt(i)) i++;
-    if (a.length()!=b.length()) return a.substring(i).equals(b.substring(i+1));
-    if (i==a.length()) return false;
-    return a.substring(i+1).equals(b.substring(i+1))
-        || (i+1<a.length() && a.charAt(i)==b.charAt(i+1) && a.charAt(i+1)==b.charAt(i)
-            && a.substring(i+2).equals(b.substring(i+2)));
+  private static boolean omiteOrden(List<String> a,List<String> b) {
+    var comun=new ArrayList<>(b);
+    var orden=new ArrayList<String>();
+    for (String palabra:a) if (comun.remove(palabra)) orden.add(palabra);
+    var pendientes=new ArrayList<>(orden);
+    return !orden.equals(b.stream().filter(pendientes::remove).toList());
   }
 
-  private static boolean variacionesCompatibles(String primera,String primeraOficial,String segunda,String segundaOficial) {
-    return (variacionMenor(primera,primeraOficial) && palabraCercana(segunda,segundaOficial))
-        || (variacionMenor(segunda,segundaOficial) && palabraCercana(primera,primeraOficial));
-  }
-
-  private static boolean palabraCercana(String a,String b) {
-    return variacionMenor(a,b) || (Math.min(a.length(),b.length())>=5 && hastaDosEdiciones(a,0,b,0,2));
-  }
-
-  private static boolean hastaDosEdiciones(String a,int i,String b,int j,int restantes) {
-    if (Math.abs((a.length()-i)-(b.length()-j))>restantes) return false;
-    while (i<a.length() && j<b.length() && a.charAt(i)==b.charAt(j)) { i++; j++; }
-    if (i==a.length() || j==b.length()) return true;
-    if (restantes==0) return false;
-    return hastaDosEdiciones(a,i+1,b,j+1,restantes-1)
-        || hastaDosEdiciones(a,i+1,b,j,restantes-1)
-        || hastaDosEdiciones(a,i,b,j+1,restantes-1);
+  private static int distancia(String a,String b) {
+    int[][] d=new int[a.length()+1][b.length()+1];
+    for (int i=0;i<=a.length();i++) d[i][0]=i;
+    for (int j=0;j<=b.length();j++) d[0][j]=j;
+    for (int i=1;i<=a.length();i++) for (int j=1;j<=b.length();j++) {
+      char x=a.charAt(i-1), y=b.charAt(j-1);
+      d[i][j]=Math.min(Math.min(d[i-1][j]+1,d[i][j-1]+1),d[i-1][j-1]+(x==y?0:1));
+      if (i>1 && j>1 && x==b.charAt(j-2) && a.charAt(i-2)==y) d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);
+    }
+    return d[a.length()][b.length()];
   }
 
   public static List<Fila> leer(InputStream archivo) {

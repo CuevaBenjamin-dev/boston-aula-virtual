@@ -33,8 +33,17 @@ public class ConciliacionSiagie {
   }
 
   private Hallazgo estudiante(Datos datos) {
-    if (datos.dni() == null || datos.estudiante() == null) return estado("DATOS_INSUFICIENTES");
-    List<Persona> personas = db.query("""
+    if (datos.estudiante()==null || datos.dni()==null && datos.codigoSiagie()==null) return estado("DATOS_INSUFICIENTES");
+    List<Persona> personas;
+    if (datos.dni()==null) {
+      personas=db.query("""
+          SELECT p.id,p.nombres||' '||p.apellidos,EXISTS (
+            SELECT 1 FROM per_condiciones c WHERE c.persona_id=p.id AND c.tipo='ESTUDIANTE' AND c.periodo @> now())
+          FROM doc_siagie_estudiantes h JOIN per_personas p ON p.id=h.persona_id
+          WHERE h.codigo_siagie=? AND h.codigo_modular=?
+          """,(r,n)->new Persona(r.getObject(1,UUID.class),r.getString(2),r.getBoolean(3)),
+          datos.codigoSiagie(),datos.codigoModular());
+    } else personas = db.query("""
         SELECT p.id,p.nombres||' '||p.apellidos,
             bool_or(d.periodo @> now()) AND EXISTS (
               SELECT 1 FROM per_condiciones c

@@ -56,17 +56,18 @@ function Confirmar({ abierto, titulo, destructivo, cerrar, confirmar, children }
 }
 
 const recurso = '/documentos/certificados-talleres'
+type Evidencia = { matricula: string; motivos: string[] }
 type FilaImportada = {
   fila: number; nombre: string; taller: string;
-  matricula: Matricula | null; candidatos: Matricula[]; tallerId: string | null; error: string | null
+  matricula: Matricula | null; candidatos: Matricula[]; tallerId: string | null; error: string | null; porRevisar: boolean; evidencias: Evidencia[]
 }
 type Pendiente = {
   id: string; grupo: string; fila: number; nombre: string; tallerTexto: string; candidatos: Matricula[];
-  matricula?: Matricula; taller?: Taller; error?: string
+  matricula?: Matricula; taller?: Taller; error?: string; porRevisar: boolean; evidencias: Evidencia[]
 }
 function revisarCombinacion(fila: FilaImportada, talleres: Taller[]) {
   return {
-    fila: fila.fila, candidatos: fila.candidatos,
+    fila: fila.fila, candidatos: fila.candidatos, porRevisar: fila.porRevisar, evidencias: fila.evidencias,
     nombre: fila.matricula ? nombreDe(fila.matricula) : fila.nombre,
     matricula: fila.matricula ?? undefined,
     tallerTexto: fila.taller, taller: talleres.find(t => t.id === fila.tallerId),
@@ -134,13 +135,14 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
   const errorConsulta = vigente ? resultado.error : undefined
   const [modalidad, setModalidad] = useState<'individual' | 'excel'>('individual')
   const [seleccionManual, setSeleccionManual] = useState(seleccionManualVacia)
-  const [talleresEditados, setTalleresEditados] = useState<Record<string, string>>({})
   const [busqueda, setBusqueda] = useState('')
   const [busquedaLista, setBusquedaLista] = useState(false)
   const [candidatos, setCandidatos] = useState<Matricula[]>([])
   const [matricula, setMatricula] = useState<Matricula>()
   const [entrada, setEntrada] = useState<Pendiente[]>([])
   const [editando, setEditando] = useState('')
+  const [rechazadas, setRechazadas] = useState<string[]>([])
+  const ventanaRevision = useRef<HTMLDialogElement>(null)
   const filaEditada = entrada.filter(p => p.grupo === editando)
   const sugerencias = filaEditada[0]?.candidatos ?? []
   const [archivo, setArchivo] = useState<File>()
@@ -237,14 +239,21 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
     setEditando(p.grupo)
     setBusqueda('')
     setBusquedaLista(false)
-    setMatricula(p.matricula)
-    setTalleresEditados({})
-    setModalidad('individual')
-    requestAnimationFrame(() => buscador.current?.focus())
+    setMatricula(undefined)
+    setRechazadas([])
   }
 
+  useEffect(() => {
+    const ventana = ventanaRevision.current
+    if (editando && ventana && !ventana.open) {
+      ventana.showModal()
+      buscador.current?.focus({ preventScroll: true })
+    }
+  }, [editando])
+
   function cerrarCorreccion() {
-    setEditando(''); limpiarEstudiante(); setModalidad('excel')
+    ventanaRevision.current?.close()
+    setEditando(''); limpiarEstudiante()
   }
 
   async function corregirFila() {
@@ -252,7 +261,7 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
     await operar(async () => {
       const revisadas = await erp<FilaImportada[]>(recurso + '/importar/corregir', sesion, 'POST', {
         anio: periodo, fila: filaEditada[0].fila, matricula: matricula.id,
-        talleres: filaEditada.map(p => talleresEditados[p.id] || p.tallerTexto),
+        talleres: filaEditada.map(p => p.tallerTexto),
       })
       const porId = new Map(filaEditada.map((p, i) => [p.id, revisarCombinacion(revisadas[i], talleres)]))
       setEntrada(anteriores => anteriores.map(p => ({ ...p, ...porId.get(p.id) })))
@@ -361,7 +370,7 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
     setPeriodo(anio); setConsulta({ filtros: vacios, numero: 1 })
     setSecciones([]); setTalleres([]); setTalleresConsulta([])
     setEntrada([]); setEditando(''); setArchivo(undefined); setLote([])
-    setTalleresEditados({}); limpiarEstudiante(); setAviso(undefined); setFallos([])
+    limpiarEstudiante(); setAviso(undefined); setFallos([])
     setSeleccionManual(seleccionManualVacia)
   }
 
@@ -387,8 +396,7 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
     </div>
   }
 
-  const catalogo = talleres.filter(t => !matricula || t.niveles.includes(matricula.nivel))
-  const coincidencias = busqueda.trim() ? candidatos : sugerencias
+  const coincidencias = (busqueda.trim() ? candidatos : sugerencias).filter(m => !rechazadas.includes(m.id))
   const niveles = [...new Set(secciones.map(s => s.nivel))]
   const seccionesNivel = secciones.filter(s => !filtros.nivel || s.nivel === filtros.nivel)
   const grados = [...new Set(seccionesNivel.map(s => s.grado))].sort((a,b) => a-b)
@@ -431,48 +439,52 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
           secciones={secciones} ocupado={enCurso} seleccionManual={seleccionManual} cambiarSeleccion={setSeleccionManual}
           crear={combinaciones => void crearLote(combinaciones)} />
       </div>
-      {modalidad === 'individual' && editando && <form className="cert-aparecer" aria-label="Corregir fila de Excel" onSubmit={e => { e.preventDefault(); void corregirFila() }}>
-        <p className="per-texto">Fila {filaEditada[0]?.fila} · {filaEditada[0]?.nombre}. La corrección se aplica a todos sus talleres.</p>
-        <div className="per-dos-columnas cert-registro">
-          <div className="cert-bloque">
-            <label className="per-campo">Estudiante
-              <input ref={buscador} type="search" value={busqueda} autoComplete="off" placeholder="Buscar por nombre o DNI"
-                disabled={!periodo || enCurso} onChange={e => {
-                  setBusquedaLista(false); setBusqueda(e.target.value); setMatricula(undefined)
-                }} />
-            </label>
-            {matricula && <div className="per-fila cert-seleccion">
-              <div><strong>{nombreDe(matricula)}</strong><small>{ambito(matricula)}</small></div>
-              <button type="button" disabled={enCurso} onClick={() => { limpiarEstudiante(); buscador.current?.focus() }}>Cambiar</button>
-            </div>}
-            {!matricula && busqueda.trim().length >= 2 && !busquedaLista && <p className="per-texto" role="status">Buscando…</p>}
-            {!matricula && busquedaLista && candidatos.length === 0 && <p className="per-texto">No se encontraron estudiantes.</p>}
-            {!matricula && coincidencias.length > 0 && <div className="cert-coincidencias" role="group"
-              aria-label={busqueda.trim() ? 'Estudiantes coincidentes' : 'Matrículas sugeridas'}>
-              {coincidencias.map(m => <div className="per-fila" key={m.id}>
-                <div><strong>{nombreDe(m)}</strong><small>{ambito(m)}{m.documento ? ' · DNI ' + m.documento : ''}</small></div>
-                <button type="button" disabled={enCurso} aria-label={'Seleccionar a ' + nombreDe(m) + ', ' + ambito(m)}
-                  onClick={() => elegirMatricula(m)}>Seleccionar</button>
-              </div>)}
-            </div>}
+      {editando && <dialog ref={ventanaRevision} className="cert-confirmacion cert-dialogo-revision"
+        aria-labelledby="cert-revision-titulo" onCancel={e => { e.preventDefault(); if (!enCurso) cerrarCorreccion() }}>
+        <form aria-label="Revisar fila de Excel" onSubmit={e => { e.preventDefault(); void corregirFila() }}>
+          <button type="button" className="cert-confirmacion-cerrar" aria-label="Cerrar revisión"
+            disabled={enCurso} onClick={cerrarCorreccion}>×</button>
+          <h3 id="cert-revision-titulo">Revisar fila {filaEditada[0]?.fila}</h3>
+          <p><strong>Nombre en Excel</strong> {filaEditada[0]?.nombre}</p>
+          <p><strong>Talleres</strong> {filaEditada.map(p => p.tallerTexto).join(', ')}</p>
+          <label className="per-campo cert-espacio">Buscar matrícula
+            <input ref={buscador} type="search" value={busqueda} autoComplete="off"
+              placeholder="Nombres, apellidos, DNI o identificador institucional" disabled={enCurso}
+              onChange={e => { setBusquedaLista(false); setBusqueda(e.target.value); setMatricula(undefined) }} />
+          </label>
+          {!matricula && busqueda.trim().length >= 2 && !busquedaLista && <p role="status">Buscando…</p>}
+          {!matricula && !coincidencias.length && (!busqueda.trim() || busquedaLista) &&
+            <p>Sin candidatos en esta vista. Puedes buscar por nombre o identificador.</p>}
+          {matricula
+            ? <p role="status"><strong>{nombreDe(matricula)}</strong> · {ambito(matricula)} · {periodo}
+                <button type="button" className="per-secundario" disabled={enCurso}
+                  onClick={() => { limpiarEstudiante(); buscador.current?.focus() }}>Cambiar selección</button></p>
+            : <div className="cert-coincidencias" role="group" aria-label="Matrículas candidatas">
+                {coincidencias.map(m => {
+                  const evidencia = filaEditada[0]?.evidencias.find(e => e.matricula === m.id)
+                  return <div className="per-fila" key={m.id}>
+                    <div><strong>{nombreDe(m)}</strong>
+                      <small>{ambito(m)} · {periodo}{m.documento ? ' · Documento ' + m.documento : ''}</small>
+                      {evidencia
+                        ? <ul>{evidencia.motivos.map(motivo => <li key={motivo}>{motivo}</li>)}</ul>
+                        : <small>Resultado de búsqueda manual. Verifica el nombre y la matrícula.</small>}
+                    </div>
+                    <div className="cert-acciones cert-acciones-consulta">
+                      <button type="button" disabled={enCurso} aria-label={'Seleccionar a ' + nombreDe(m) + ', ' + ambito(m)}
+                        onClick={() => elegirMatricula(m)}>Seleccionar</button>
+                      <button type="button" disabled={enCurso} aria-label={'Descartar sugerencia de ' + nombreDe(m)}
+                        onClick={() => setRechazadas(actual => [...actual, m.id])}>Descartar</button>
+                    </div>
+                  </div>
+                })}
+              </div>}
+          {fallos.length > 0 && <p role="alert">{fallos.join(' · ')}</p>}
+          <div className="cert-confirmacion-acciones">
+            <button type="button" className="per-secundario" disabled={enCurso} onClick={cerrarCorreccion}>Cancelar</button>
+            <button className="boton-principal" disabled={enCurso || !matricula}>Confirmar matrícula</button>
           </div>
-          <div className="cert-bloque">
-            {filaEditada.map((p, i) => <label className="per-campo" key={p.id}>Taller {i + 1}
-              <select value={talleresEditados[p.id] ?? ''} disabled={enCurso || !matricula || !catalogo.length}
-                onChange={e => setTalleresEditados(actual => ({ ...actual, [p.id]: e.target.value }))}>
-                <option value="">{p.tallerTexto || 'Selecciona un taller'}</option>
-                {catalogo.map(t => <option key={t.id} value={t.nombre}>{t.nombre}</option>)}
-              </select>
-            </label>)}
-          </div>
-        </div>
-        <div className="cert-acciones cert-espacio">
-          <button className="boton-principal" disabled={enCurso || !matricula}>
-            Aplicar corrección
-          </button>
-          <button type="button" className="per-secundario" disabled={enCurso} onClick={cerrarCorreccion}>Cancelar</button>
-        </div>
-      </form>}
+        </form>
+      </dialog>}
       {modalidad === 'excel' && <form className="cert-bloque cert-aparecer" aria-label="Importar Excel" onSubmit={e => { e.preventDefault(); void importar() }}>
         <label className="per-campo">Archivo Excel
           <input ref={archivoExcel} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -489,10 +501,14 @@ export default function CertificadosTalleres({ sesion }: { sesion: Sesion }) {
           {entrada.map(p => <tr key={p.id}>
             <td><strong>{p.nombre || '—'}</strong>{p.matricula && <small className="per-texto">{ambito(p.matricula)}</small>}</td>
             <td>{p.tallerTexto || '—'}</td><td>Fila {p.fila}</td>
-            <td>{p.error ?? (repetidas.has(p.id) ? 'La inscripción ya está en el listado.' : 'Lista')}</td>
+            <td>{p.porRevisar ? <><strong>Por revisar</strong>
+              <small className="per-texto">{p.candidatos.length > 0
+                ? (p.error?.startsWith('Coincidencia ambigua') ? 'Varias coincidencias exactas' : 'Hay sugerencias')
+                : p.error?.startsWith('El estudiante no tiene') ? 'Sin matrícula elegible' : 'Busca una matrícula manualmente'}</small></>
+              : p.error ?? (repetidas.has(p.id) ? 'La inscripción ya está en el listado.' : 'Lista')}</td>
             <td><div className="cert-acciones cert-acciones-consulta">
-              <button type="button" disabled={enCurso} onClick={() => abrirCorreccion(p)}
-                aria-label={'Corregir fila ' + p.fila}><IconoInstitucional nombre="editar" />Corregir</button>
+              {p.porRevisar && <button type="button" disabled={enCurso} onClick={() => abrirCorreccion(p)}
+                aria-label={'Revisar fila ' + p.fila}><IconoInstitucional nombre="editar" />Revisar</button>}
               <button type="button" className="cert-accion-eliminar" disabled={enCurso}
                 onClick={() => setEntrada(actual => actual.filter(f => f.id !== p.id))}>
                 <IconoInstitucional nombre="papelera" />Quitar

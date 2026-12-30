@@ -197,8 +197,13 @@ public class IntegracionInstitucional {
   }
 
   private void enviarCuentaSiagie(Solicitud s,UUID persona,String tipo,String usuario) throws Exception {
+    boolean codigo="ESTUDIANTE".equals(tipo) && Boolean.TRUE.equals(db.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM doc_siagie_estudiantes h WHERE h.persona_id=? AND h.codigo_siagie=?
+          AND NOT EXISTS(SELECT 1 FROM per_documentos d WHERE d.persona_id=h.persona_id
+            AND d.tipo_codigo='DNI' AND d.numero_normalizado=h.codigo_siagie AND d.periodo @> now()))
+        """,Boolean.class,persona,usuario));
     enviar(identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/"+tipo+"/siagie",
-      Map.of("usuario",usuario),s.id());
+      Map.of("usuario",usuario,"codigoSiagie",codigo),s.id());
   }
   private void enviarCurso(Solicitud s,Par par) throws Exception {
     Curso foto=curso(par.seccion(),par.asignatura());

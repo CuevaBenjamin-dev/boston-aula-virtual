@@ -126,7 +126,7 @@ public class ProcesamientoLibretas {
   private void avanzar(Trabajo t,Correccion ajustes,String actor) {
     Datos datos=t.pdf().datos();
     AmbitoSiagie ambito=AmbitoSiagie.de(datos);
-    if (!ambito.valido() || t.huella()==null || datos.codigoSiagie()==null || datos.estudiante()==null) {
+    if (!ambito.valido() || t.huella()==null || datos.estudiante()==null) {
       estado(t,"REVISION","El original no identifica con certeza al estudiante y su ámbito");
       return;
     }

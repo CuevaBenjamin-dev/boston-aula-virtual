@@ -183,6 +183,35 @@ class IncorporacionSiagieTest {
         .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
   }
 
+  @Test void incorporaCodigoSiagieSinInventarDniYRegistraCarnetSoloConDeclaracion() throws Exception {
+    configurar(true);
+    String codigo="00000123456789012", carnet="00000987654321098";
+    UUID lote=lote(ACTOR,5);
+    diagnostico(lote,1,null,"Sol Nube, Aurora",codigo,"K4",null);
+    diagnostico(lote,2,null,"Sol Nube, Aurora",codigo,"K4",null);
+    diagnostico(lote,3,null,"Nombre Ajeno, Ana",codigo,"K4",null);
+    diagnostico(lote,4,null,"Sin Identificador, Ana",null,"K4",null);
+    diagnostico(lote,5,null,"Prueba Histórica, Elena",carnet,"K4",null);
+    assertEquals("INCORPORADO",servicio.confirmar(ACTOR,lote,1,false).getFirst().estado());
+    assertEquals("INCORPORADO",servicio.confirmar(ACTOR,lote,2,false).getFirst().estado());
+    assertEquals("REVISION",servicio.confirmar(ACTOR,lote,3,false).getFirst().estado());
+    assertEquals("REVISION",servicio.confirmar(ACTOR,lote,4,false).getFirst().estado());
+    var actor=authentication(actor(ACTOR,"COORDINACION"));
+    mvc.perform(post(RUTA+"/"+lote+"/archivos/5/incorporar").with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+      .content("{\"codigoComoCe\":true}")).andExpect(status().isOk()).andExpect(jsonPath("$[0].estado").value("INCORPORADO"));
+    UUID persona=db.queryForObject("SELECT persona_id FROM doc_siagie_estudiantes WHERE codigo_siagie=?",UUID.class,codigo);
+    assertEquals(0L,contar("SELECT count(*) FROM per_documentos WHERE persona_id=?",persona));
+    assertEquals(1L,contar("SELECT count(*) FROM per_identificaciones_provisionales WHERE persona_id=?",persona));
+    assertEquals(1L,contar("SELECT count(*) FROM mat_matriculas WHERE persona_id=? AND estado='FINALIZADA' AND origen_siagie_2026",persona));
+    assertEquals(1L,contar("SELECT count(*) FROM doc_siagie_cuentas WHERE persona_id=? AND usuario=?",persona,codigo));
+    assertEquals(1L,contar("SELECT count(*) FROM per_documentos WHERE tipo_codigo='CE' AND numero_normalizado=?",carnet));
+    assertEquals(1L,contar("SELECT count(*) FROM doc_siagie_documentos_declarados WHERE lote_id=? AND posicion=5",lote));
+    assertEquals(1,certificados.buscar(2026,codigo,null).size());
+    integracion.ejecutar();
+    assertTrue(ENVIOS.get("/api/identidad/integracion/v1/cuentas/"+persona+"/ESTUDIANTE/siagie")
+        .contains("\"codigoSiagie\":true"));
+  }
+
   @Test void certificadosReconocenNombresCompletosDeMatriculasHistoricasSiagie() throws Exception {
     String ruta="/api/erp/v1/documentos/certificados-talleres/importar";
     var coordinacion=authentication(actor(ACTOR,"COORDINACION"));

@@ -86,6 +86,11 @@ public class IncorporacionSiagie {
   }
 
   public List<Resultado> confirmar(String actor,UUID id,Integer posicion,boolean aceptarTutor) {
+    return confirmar(actor,id,posicion,aceptarTutor,false);
+  }
+
+  public List<Resultado> confirmar(String actor,UUID id,Integer posicion,boolean aceptarTutor,boolean codigoComoCe) {
+    if (codigoComoCe && posicion==null) throw conflicto("La declaración de carné requiere confirmar un solo original");
     comprobarLote(actor,id,true);
     if (!configuracion().habilitado()) throw conflicto("La incorporación excepcional 2026 está deshabilitada");
     List<Integer> posiciones = posicion==null ? db.queryForList("""
@@ -96,7 +101,7 @@ public class IncorporacionSiagie {
     List<Resultado> salida=new ArrayList<>();
     for (int numero : posiciones) {
       try {
-        tx.executeWithoutResult(s -> incorporar(actor,id,numero,posicion!=null && aceptarTutor));
+        tx.executeWithoutResult(s -> incorporar(actor,id,numero,posicion!=null && aceptarTutor,null,codigoComoCe));
         salida.add(new Resultado(numero,"INCORPORADO",null,null,null));
       } catch (ResponseStatusException e) {
         salida.add(new Resultado(numero,"REVISION",e.getReason(),null,null));
@@ -112,6 +117,10 @@ public class IncorporacionSiagie {
   }
 
   void incorporar(String actor,UUID id,int posicion,boolean aceptarTutor,UUID tutorConfirmado) {
+    incorporar(actor,id,posicion,aceptarTutor,tutorConfirmado,false);
+  }
+
+  private void incorporar(String actor,UUID id,int posicion,boolean aceptarTutor,UUID tutorConfirmado,boolean codigoComoCe) {
     if (!Boolean.TRUE.equals(db.queryForObject(
         "SELECT habilitado FROM doc_siagie_config WHERE id FOR SHARE",Boolean.class)))
       throw conflicto("La incorporación excepcional 2026 está deshabilitada");
@@ -126,8 +135,10 @@ public class IncorporacionSiagie {
     if (filas.isEmpty() || filas.getFirst()==null) throw conflicto("No hay diagnóstico elegible");
     JsonNode datos=json.readTree(filas.getFirst()).path("pdf").path("datos");
     if (datos.path("anio").asInt(-1)!=ANIO) throw conflicto("Solo se puede incorporar SIAGIE 2026");
-    String dni=campo(datos,"dni","[0-9]{8}");
-    String codigo=campo(datos,"codigoSiagie","[0-9]{1,24}");
+    String dni=identificador(datos,"dni","[0-9]{8}");
+    String codigo=identificador(datos,"codigoSiagie","[0-9]{1,24}");
+    if (dni==null && codigo==null) throw conflicto("Confirma un DNI o código de estudiante del original");
+    if (codigoComoCe && dni!=null) throw conflicto("El original ya identifica al estudiante con DNI");
     String modular=campo(datos,"codigoModular","[0-9]{6,12}(-[0-9]+)?");
     String nivel=campo(datos,"nivel","PRIMARIA|SECUNDARIA");
     String seccionNombre=campo(datos,"seccion","[A-Za-z0-9]{1,6}").toUpperCase(Locale.ROOT);
@@ -137,47 +148,74 @@ public class IncorporacionSiagie {
     String nombreEnLibreta=datos.path("tutor").asText("").strip();
     Nombre tutorNombre=nombreEnLibreta.isEmpty()?null:nombre(nombreEnLibreta);
 
-    UUID persona=estudiante(id,estudiante,dni,codigo,modular);
+    if (codigoComoCe && !existe("""
+        SELECT EXISTS(SELECT 1 FROM ofe_secciones WHERE anio=2026 AND nivel=? AND grado=? AND nombre=?)
+        """,nivel,grado,seccionNombre)) throw conflicto("Confirma el ámbito académico existente antes de declarar el documento");
+    UUID persona=estudiante(id,posicion,estudiante,dni,codigo,modular,codigoComoCe,actor);
     UUID seccion=seccion(actor,nivel,grado,seccionNombre);
     UUID matricula=matricula(actor,persona,seccion);
-    Tutor tutor=tutorNombre==null?null:tutor(actor,seccion,tutorNombre,aceptarTutor,tutorConfirmado);
+    Tutor tutor=tutorNombre==null?null:tutor(actor,seccion,tutorNombre,aceptarTutor,tutorConfirmado,!codigoComoCe);
     db.update("""
         INSERT INTO doc_siagie_incorporaciones(lote_id,posicion,estudiante_id,matricula_id,tutor_id,actor_sub)
         VALUES(?,?,?,?,?,?)
         """,id,posicion,persona,matricula,tutor==null?null:tutor.id(),actor);
-    encolar(persona,"ESTUDIANTE",dni);
-    if (tutor==null) return;
+    encolar(persona,"ESTUDIANTE",dni==null?codigo:dni);
+    if (tutor==null || codigoComoCe) return;
     String usuarioTutor=usuarioTutor(tutor.nombre());
     if (usuarioTutor.length()<2 || usuarioTutor.length()>120)
       throw conflicto("No se puede formar un identificador inicial de tutor");
     encolar(tutor.personaId()==null?tutor.id():tutor.personaId(),"DOCENTE",usuarioTutor);
   }
 
-  private UUID estudiante(UUID lote,Nombre nombre,String dni,String codigo,String modular) {
-    var candidatos=db.query("""
+  private UUID estudiante(UUID lote,int posicion,Nombre nombre,String dni,String codigo,String modular,boolean codigoComoCe,String actor) {
+    String tipo=dni!=null?"DNI":codigoComoCe?"CE":null;
+    String documento=dni!=null?dni:codigo;
+    List<Persona> porDocumento=tipo==null?List.of():db.query("""
         SELECT p.id,p.nombres,p.apellidos,bool_or(d.periodo @> now()),p.fecha_nacimiento IS NOT NULL
         FROM per_documentos d JOIN per_personas p ON p.id=d.persona_id
-        WHERE d.tipo_codigo='DNI' AND d.pais_emisor='PE' AND d.numero_normalizado=?
-        GROUP BY p.id
+        WHERE d.tipo_codigo=? AND d.pais_emisor='PE' AND d.numero_normalizado=? GROUP BY p.id
         """,(r,n)->new Persona(r.getObject(1,UUID.class),new Nombre(r.getString(2),r.getString(3)),
-        r.getBoolean(4),r.getBoolean(5)),dni);
-    if (candidatos.size()>1) throw conflicto("El DNI tiene más de un titular histórico");
+        r.getBoolean(4),r.getBoolean(5)),tipo,documento);
+    var porCodigo=codigo==null?List.<Persona>of():db.query("""
+        SELECT p.id,p.nombres,p.apellidos,p.fecha_nacimiento IS NOT NULL
+        FROM doc_siagie_estudiantes h JOIN per_personas p ON p.id=h.persona_id WHERE h.codigo_siagie=?
+        """,(r,n)->new Persona(r.getObject(1,UUID.class),new Nombre(r.getString(2),r.getString(3)),true,r.getBoolean(4)),codigo);
+    if (porDocumento.size()>1 || porDocumento.stream().anyMatch(p->!p.documentoVigente())
+        || (!porDocumento.isEmpty() && !porCodigo.isEmpty() && !porDocumento.getFirst().id().equals(porCodigo.getFirst().id())))
+      throw conflicto("El documento y el código no identifican a un único titular vigente");
+    var candidato=!porDocumento.isEmpty()?porDocumento.getFirst():porCodigo.isEmpty()?null:porCodigo.getFirst();
+    if (candidato!=null && !candidato.nombre().clave().equals(nombre.clave()))
+      throw conflicto("El identificador corresponde a un nombre institucional diferente");
+    if (candidato!=null && dni!=null && porDocumento.isEmpty())
+      throw conflicto("El código ya está vinculado. Verifica el DNI antes de regularizar");
+
     UUID persona;
     boolean faltaNacimiento;
-    if (candidatos.isEmpty()) {
+    if (candidato==null) {
+      if (dni==null && (existe("SELECT EXISTS(SELECT 1 FROM per_documentos WHERE numero_normalizado=?)",codigo)
+          || db.query("SELECT nombres,apellidos FROM per_personas",(r,n)->new Nombre(r.getString(1),r.getString(2)))
+              .stream().anyMatch(p->p.clave().equals(nombre.clave()))))
+        throw conflicto("Existe un documento o una ficha de igual nombre. Verifica el titular antes de incorporar");
       persona=UUID.randomUUID();
       faltaNacimiento=true;
       db.update("INSERT INTO per_personas(id,nombres,apellidos) VALUES(?,?,?)",persona,nombre.nombres(),nombre.apellidos());
-      db.update("""
-          INSERT INTO per_documentos(id,persona_id,tipo_codigo,pais_emisor,numero,numero_normalizado,principal)
-          VALUES(?,?,'DNI','PE',?,?,true)
-          """,UUID.randomUUID(),persona,dni,dni);
+      if (tipo!=null) agregarDocumento(persona,tipo,documento);
+      else db.update("""
+          INSERT INTO per_identificaciones_provisionales(id,persona_id,motivo,sustento_tipo,sustento_referencia)
+          VALUES(?,?,'Identificación civil pendiente','LIBRETA_SIAGIE_2026',?)
+          """,UUID.randomUUID(),persona,lote+":"+posicion);
     } else {
-      var candidato=candidatos.getFirst();
-      if (!candidato.documentoVigente() || !candidato.nombre().clave().equals(nombre.clave()))
-        throw conflicto("El DNI existe pero su titular o vigencia no coincide");
       persona=candidato.id();
       faltaNacimiento=!candidato.nacimiento();
+      if (codigoComoCe && porDocumento.isEmpty()) {
+        if (existe("SELECT EXISTS(SELECT 1 FROM per_documentos WHERE persona_id=? AND periodo @> now())",persona))
+          throw conflicto("La ficha ya tiene otro documento vigente");
+        db.update("""
+            UPDATE per_identificaciones_provisionales SET regularizada_en=now()
+            WHERE persona_id=? AND regularizada_en IS NULL AND sustento_tipo='LIBRETA_SIAGIE_2026'
+            """,persona);
+        agregarDocumento(persona,tipo,documento);
+      }
     }
     MatriculaAnualLock.adquirir(db,persona,ANIO);
     db.update("""
@@ -185,15 +223,27 @@ public class IncorporacionSiagie {
         SELECT ?,?,'ESTUDIANTE' WHERE NOT EXISTS (
           SELECT 1 FROM per_condiciones WHERE persona_id=? AND tipo='ESTUDIANTE')
         """,UUID.randomUUID(),persona,persona);
-    int nuevas=db.update("""
+    int registro=db.update("""
         INSERT INTO doc_siagie_estudiantes(persona_id,codigo_siagie,codigo_modular,origen,fecha_nacimiento_pendiente)
-        VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING
+        VALUES(?,?,?,?,?)
+        ON CONFLICT(persona_id) DO UPDATE SET codigo_siagie=coalesce(doc_siagie_estudiantes.codigo_siagie,excluded.codigo_siagie)
+        WHERE doc_siagie_estudiantes.codigo_modular=excluded.codigo_modular AND
+          (excluded.codigo_siagie IS NULL OR doc_siagie_estudiantes.codigo_siagie IS NULL OR
+           doc_siagie_estudiantes.codigo_siagie=excluded.codigo_siagie)
         """,persona,codigo,modular,lote,faltaNacimiento);
-    if (nuevas==0 && !existe("""
-        SELECT EXISTS(SELECT 1 FROM doc_siagie_estudiantes
-          WHERE persona_id=? AND codigo_siagie=? AND codigo_modular=?)
-        """,persona,codigo,modular)) throw conflicto("El código SIAGIE no coincide con la identidad ya registrada");
+    if (registro==0) throw conflicto("El código SIAGIE no coincide con la identidad ya registrada");
+    if (codigoComoCe) db.update("""
+        INSERT INTO doc_siagie_documentos_declarados(lote_id,posicion,persona_id,actor_sub)
+        VALUES(?,?,?,?) ON CONFLICT DO NOTHING
+        """,lote,posicion,persona,actor);
     return persona;
+  }
+
+  private void agregarDocumento(UUID persona,String tipo,String numero) {
+    db.update("""
+        INSERT INTO per_documentos(id,persona_id,tipo_codigo,pais_emisor,numero,numero_normalizado,principal)
+        VALUES(?,?,?,'PE',?,?,true)
+        """,UUID.randomUUID(),persona,tipo,numero,numero);
   }
 
   private UUID seccion(String actor,String nivel,int grado,String nombre) {
@@ -227,7 +277,7 @@ public class IncorporacionSiagie {
     return matricula;
   }
 
-  private Tutor tutor(String actor,UUID seccion,Nombre nombre,boolean aceptarTutor,UUID tutorConfirmado) {
+  private Tutor tutor(String actor,UUID seccion,Nombre nombre,boolean aceptarTutor,UUID tutorConfirmado,boolean permiteAlta) {
     var yaAsignado=db.query("""
         SELECT t.id,t.persona_id,t.nombres,t.apellidos FROM doc_siagie_tutorias a
         JOIN doc_siagie_tutores t ON t.id=a.tutor_id WHERE a.seccion_id=?
@@ -239,6 +289,7 @@ public class IncorporacionSiagie {
         throw conflicto("La sección ya tiene un tutor SIAGIE distinto");
       return actual;
     }
+    if (!permiteAlta) throw conflicto("La declaración individual requiere un tutor ya vinculado al ámbito");
     if (tutorConfirmado!=null) {
       var vinculados=db.query("""
           SELECT id,persona_id,nombres,apellidos FROM doc_siagie_tutores WHERE id=? AND clave_nombre=?
@@ -281,7 +332,12 @@ public class IncorporacionSiagie {
     if (db.update("""
         INSERT INTO doc_siagie_cuentas(id,persona_id,tipo,usuario) VALUES(?,?,?,?)
         ON CONFLICT(persona_id,tipo) DO NOTHING
-        """,id,persona,tipo,usuario)==0) return;
+        """,id,persona,tipo,usuario)==0) {
+      if ("ESTUDIANTE".equals(tipo) && !existe("""
+          SELECT EXISTS(SELECT 1 FROM doc_siagie_cuentas WHERE persona_id=? AND tipo=? AND usuario=?)
+          """,persona,tipo,usuario)) throw conflicto("La ficha está vinculada a otro usuario estudiantil");
+      return;
+    }
     db.update("""
         INSERT INTO erp_solicitudes_externas(id,clave_idempotencia,sistema,entidad_tipo,entidad_id,accion,motivo)
         VALUES(?,?,'IDENTIDAD','SIAGIE_CUENTA',?,?,'Cuenta solicitada por incorporación SIAGIE')
@@ -295,6 +351,13 @@ public class IncorporacionSiagie {
   }
 
   private boolean existe(String sql,Object... args) { return Boolean.TRUE.equals(db.queryForObject(sql,Boolean.class,args)); }
+
+  private static String identificador(JsonNode datos,String campo,String patron) {
+    var nodo=datos.path(campo);
+    if (!nodo.isString()) return null;
+    String valor=nodo.asText("");
+    return valor.matches(patron)?valor:null;
+  }
 
   private static String campo(JsonNode d,String campo,String patron) {
     String valor=d.path(campo).asText("").trim();

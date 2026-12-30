@@ -21,21 +21,25 @@ const duplicada = 'Ya existe un certificado para el estudiante, taller y periodo
 const respuesta = (datos: unknown) => new Response(JSON.stringify(datos), {
   headers: { 'Content-Type': 'application/json' },
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 it('exige confirmar una sugerencia y corrige los talleres de su fila sin tocar otra carga', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
   document.cookie = 'XSRF-TOKEN=ensayo'
   const importar = vi.fn(() => respuesta(talleres.map(t => ({
     fila: 2, nombre: nombreExcel, taller: t.nombre, matricula: null, candidatos: [matricula],
-    tallerId: t.id, error: sugerida,
+    tallerId: t.id, error: sugerida, porRevisar: true, evidencias: [{ matricula: matricula.id, motivos: ["Solo en ERP: ana"] }],
   }))))
   const corregir = vi.fn((datos: unknown) => {
     expect(datos).toEqual({ anio: 2026, fila: 2, matricula: 'matricula', talleres: ['Ajedrez', 'Robótica'] })
     return respuesta(talleres.map((t, i) => ({
       fila: 2, nombre: nombreOficial, taller: t.nombre, matricula, candidatos: [matricula],
-      tallerId: t.id, error: i === 0 ? duplicada : null,
+      tallerId: t.id, error: i === 0 ? duplicada : null, porRevisar: false, evidencias: [],
     })))
   })
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
@@ -58,12 +62,16 @@ it('exige confirmar una sugerencia y corrige los talleres de su fila sin tocar o
   }
   expect(importar).toHaveBeenCalledTimes(2)
   expect((screen.getByRole('button', { name: 'Crear certificados (0)' }) as HTMLButtonElement).disabled).toBe(true)
-  await usuario.click(screen.getAllByRole('button', { name: 'Corregir fila 2' })[0])
-  const form = within(screen.getByRole('form', { name: 'Corregir fila de Excel' }))
-  const aplicar = form.getByRole('button', { name: 'Aplicar corrección' }) as HTMLButtonElement
+  await usuario.click(screen.getAllByRole('button', { name: 'Revisar fila 2' })[0])
+  await usuario.click(screen.getByRole('button', { name: /Descartar sugerencia/ }))
+  expect(corregir).not.toHaveBeenCalled()
+  await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+  await usuario.click(screen.getAllByRole('button', { name: 'Revisar fila 2' })[0])
+  const form = within(screen.getByRole('form', { name: 'Revisar fila de Excel' }))
+  const aplicar = form.getByRole('button', { name: 'Confirmar matrícula' }) as HTMLButtonElement
   expect(aplicar.disabled).toBe(true)
   await usuario.click(form.getByRole('button', { name: /Seleccionar a Ana Ana Luz Salas Ponce/ }))
-  expect(form.getAllByRole('combobox', { name: /Taller/ })).toHaveLength(2)
+  expect(form.getByText(/Ajedrez, Robótica/)).toBeTruthy()
   await usuario.click(aplicar)
   await screen.findByRole('button', { name: 'Crear certificados (1)' })
   const tabla = within(screen.getByRole('table', { name: 'Revisión de Excel' }))

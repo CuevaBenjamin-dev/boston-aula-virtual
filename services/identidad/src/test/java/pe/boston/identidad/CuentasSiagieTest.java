@@ -334,6 +334,32 @@ class CuentasSiagieTest {
     assertEquals(0L,db.queryForObject("SELECT count(*) FROM cuentas WHERE usuario='90123457'",Long.class));
   }
 
+  @Test void reservaCodigoLargoSinPerderCerosYConservaLaValidacionDni() throws Exception {
+    String acceso=token("erp-integracion","identidad.provision");
+    UUID persona=UUID.randomUUID();
+    String codigo="000001234567890123";
+    assertEquals(422,crear(persona,"ESTUDIANTE",codigo,acceso).statusCode());
+    assertEquals(200,crear(persona,"ESTUDIANTE",codigo,acceso,true).statusCode());
+    assertEquals(200,crear(persona,"ESTUDIANTE",codigo,acceso,true).statusCode());
+    assertEquals(409,crear(UUID.randomUUID(),"ESTUDIANTE",codigo,acceso,true).statusCode());
+    assertEquals(409,crear(persona,"ESTUDIANTE","00111111111",acceso,true).statusCode());
+    assertEquals(1,db.queryForObject("""
+        SELECT count(*) FROM cuentas WHERE referencia_erp=? AND usuario=? AND NOT activo AND resguardo_siagie
+        """,Integer.class,persona,codigo));
+    var apoderado=new RegistroFamiliar.Persona("00089180","Apoderado Ensayo Histórico");
+    var alumno=new RegistroFamiliar.Persona(codigo,"Estudiante Ensayo Histórico");
+    String clave="ensayo-familiar-codigo-2026";
+    assertThrows(ResponseStatusException.class,()->RegistroFamiliar.candidato(
+        new RegistroFamiliar.Envio(2027,apoderado,java.util.List.of(alumno),clave,null)));
+    var solicitud=registroFamiliar.enviar(new RegistroFamiliar.Envio(2026,apoderado,java.util.List.of(alumno),clave,null));
+    var resultado=registroFamiliar.decidir(solicitud.comprobante(),
+        new RegistroFamiliar.Decision(2026,true,java.util.Map.of(codigo,persona)));
+    assertEquals("HABILITADA",resultado.get(codigo));
+    var usuario=usuarios.loadUserByUsername(codigo);
+    assertTrue(usuario.isEnabled());
+    assertTrue(claves.matches(clave,usuario.getPassword()));
+  }
+
   private String token(String cliente,String alcance) throws Exception {
     String basic=Base64.getEncoder().encodeToString((cliente+":erp-sintetico").getBytes(StandardCharsets.UTF_8));
     var solicitud=HttpRequest.newBuilder(uri("/oauth2/token")).header("Authorization","Basic "+basic)
@@ -344,10 +370,14 @@ class CuentasSiagieTest {
     return json.readTree(respuesta.body()).path("access_token").asText();
   }
   private HttpResponse<String> crear(UUID persona,String tipo,String usuario,String token) throws Exception {
+    return crear(persona,tipo,usuario,token,false);
+  }
+
+  private HttpResponse<String> crear(UUID persona,String tipo,String usuario,String token,boolean codigo) throws Exception {
     var req=HttpRequest.newBuilder(uri("/api/identidad/integracion/v1/cuentas/"+persona+"/"+tipo+"/siagie"))
         .header("Content-Type","application/json");
     if (token!=null) req.header("Authorization","Bearer "+token);
-    req.PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(new IntegracionCuentasController.CuentaSiagie(usuario))));
+    req.PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(new IntegracionCuentasController.CuentaSiagie(usuario,codigo))));
     return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
   }
   private URI uri(String ruta) { return URI.create("http://127.0.0.1:"+puerto+ruta); }

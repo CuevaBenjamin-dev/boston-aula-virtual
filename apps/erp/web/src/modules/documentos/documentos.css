@@ -298,3 +298,12 @@
   .doc-navegacion button { padding: 11px 7px; text-align: center; overflow-wrap: anywhere; }
   .cert-filtros { grid-template-columns: minmax(0, 1fr); }
 }
+
+.cert-dialogo-revision {
+  width: min(54rem, calc(100vw - 4rem));
+  max-height: 85vh;
+  overflow: auto;
+}
+.cert-dialogo-revision .per-fila { align-items: start; }
+.cert-dialogo-revision .per-fila ul { margin: .35rem 0 0; padding-left: 1rem; }
+.cert-dialogo-revision .per-fila .cert-acciones { flex-shrink: 0; }

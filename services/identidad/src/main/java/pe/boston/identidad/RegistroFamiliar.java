@@ -43,18 +43,18 @@ class RegistroFamiliar {
 
   static void candidato(Envio datos) {
     anio(datos.anio());
-    if (!personaValida(datos.apoderado()) || datos.estudiantes()==null || datos.estudiantes().isEmpty()
+    if (!personaValida(datos.apoderado(),"[0-9]{8}") || datos.estudiantes()==null || datos.estudiantes().isEmpty()
         || datos.estudiantes().size()>6 || datos.clave()==null || datos.clave().length()<5 || datos.clave().length()>128)
       throw invalido();
     var dnis=new HashSet<String>();
     for (Persona persona:datos.estudiantes()) {
-      if (!personaValida(persona) || !dnis.add(persona.dni()) || datos.apoderado().dni().equals(persona.dni()))
+      if (!personaValida(persona,datos.anio()==2026?"[0-9]{1,24}":"[0-9]{8}") || !dnis.add(persona.dni()) || datos.apoderado().dni().equals(persona.dni()))
         throw invalido();
     }
   }
 
-  private static boolean personaValida(Persona persona) {
-    return persona!=null && persona.dni()!=null && persona.dni().matches("[0-9]{8}")
+  private static boolean personaValida(Persona persona,String patron) {
+    return persona!=null && persona.dni()!=null && persona.dni().matches(patron)
         && persona.nombre()!=null && persona.nombre().length()<=200
         && persona.nombre().strip().matches("[\\p{L}\\p{M}.'’ -]+ +[\\p{L}\\p{M}.'’ -]+");
   }
@@ -157,6 +157,7 @@ class RegistroFamiliar {
       FROM cuentas WHERE usuario=? OR (tipo='ESTUDIANTE' AND referencia_erp=?) ORDER BY id FOR UPDATE
       """,dni,persona);
     if (cuentas.isEmpty()) {
+      if (!dni.matches("[0-9]{8}")) return "ORIENTACION";
       int nuevas=db.update("""
         INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio,origen_siagie)
         VALUES(?,?,?,'ESTUDIANTE',?,true,false,true) ON CONFLICT DO NOTHING

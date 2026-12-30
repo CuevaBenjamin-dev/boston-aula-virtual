@@ -177,13 +177,14 @@ public class LotesSiagie {
       }
       var datos = resultado.datos();
       var coincidencias = conciliacion.consultar(datos);
-      String huellaDoc = datos.dni() == null || datos.anio() == null || datos.codigoModular() == null
-          ? null : huella((datos.anio()+"|"+datos.codigoModular()+"|"+datos.dni()).getBytes(StandardCharsets.UTF_8));
+      String identificador=datos.dni()!=null?datos.dni():datos.codigoSiagie()==null?null:"SIAGIE:"+datos.codigoSiagie();
+      String huellaDoc=identificador==null || datos.anio()==null || datos.codigoModular()==null
+          ? null : huella((datos.anio()+"|"+datos.codigoModular()+"|"+identificador).getBytes(StandardCharsets.UTF_8));
       boolean repetida = huellaDoc != null && Boolean.TRUE.equals(db.queryForObject("""
           SELECT EXISTS(SELECT 1 FROM doc_archivos_siagie WHERE huella_documental=?
             AND estado IN ('DIAGNOSTICADO','REVISION'))
           """,Boolean.class,huellaDoc));
-      boolean incompleto = datos.anio() == null || datos.codigoModular() == null || datos.codigoSiagie() == null;
+      boolean incompleto = datos.anio() == null || datos.codigoModular() == null || identificador == null;
       boolean revisar = coincidencias.requiereRevision() || !resultado.firmasLocalizadas() || repetida || incompleto;
       finalizar(t,revisar ? "REVISION" : "DIAGNOSTICADO",huellaDoc,
           Map.of("pdf",resultado,"conciliacion",coincidencias,"posibleDuplicadoDocumental",repetida,

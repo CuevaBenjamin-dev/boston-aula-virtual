@@ -32,8 +32,9 @@ public class CertificadosTaller {
   public record Matricula(UUID id,UUID estudiante,String nombres,String apellidos,String documento,String nivel,int grado,String seccion) {
     public String nombre() { return nombres+" "+apellidos; }
   }
+  public record Evidencia(UUID matricula,List<String> motivos) {}
   public record RevisionFila(int fila,String nombre,String nivel,Integer grado,String seccion,String taller,
-      Matricula matricula,List<Matricula> candidatos,UUID tallerId,String error) {}
+      Matricula matricula,List<Matricula> candidatos,UUID tallerId,String error,boolean porRevisar,List<Evidencia> evidencias) {}
   public record Certificado(UUID id,UUID matricula,UUID tallerId,String estudiante,String taller,String nivel,int grado,
       String seccion,int anio,int revision,String estado,UUID edicion,UUID publicada,String motivo) {}
   public record Edicion(UUID id,int numero,String estudiante,String taller,OffsetDateTime emitidaEn,
@@ -123,8 +124,9 @@ public class CertificadosTaller {
       String clave=ImportacionTalleres.clave(texto);
       if (clave.length()<2 || clave.length()>150) return List.of();
       String nombre=BusquedaTexto.sql("p.nombres||' '||p.apellidos");
-      sql.append(" AND (strpos(coalesce(d.numero_normalizado,''),?)>0 OR (true");
-      args.add(clave);
+      sql.append(" AND (strpos(coalesce(d.numero_normalizado,''),?)>0 OR p.id::text=? OR m.id::text=?"
+          +" OR EXISTS(SELECT 1 FROM doc_siagie_estudiantes h WHERE h.persona_id=p.id AND h.codigo_siagie=?) OR (true");
+      args.addAll(List.of(clave,clave,clave,clave));
       for (String termino:clave.split(" ")) {
         sql.append(" AND strpos(").append(nombre).append(",?)>0");
         args.add(termino);
@@ -151,7 +153,7 @@ public class CertificadosTaller {
       if (!matriculas.containsKey(palabras)) sinExacta.add(palabras);
     }
     var conocidos=sinExacta.isEmpty()?java.util.Set.<List<String>>of():nombresDeEstudiantes(sinExacta);
-    var sugerencias=new HashMap<List<String>,List<Matricula>>();
+    var sugerencias=new HashMap<String,List<Sugerencia>>();
     var revision=new RevisionImportacion(anio);
     var resultado=new ArrayList<RevisionFila>();
     for (var fila:filas) {
@@ -163,14 +165,18 @@ public class CertificadosTaller {
       if (error==null && exactas.isEmpty()) {
         if (conocidos.contains(palabras)) error="El estudiante no tiene una matrícula elegible en el periodo seleccionado.";
         else {
-          candidatos=sugerencias.computeIfAbsent(palabras,clave->sugerirMatriculas(clave,matriculas));
+          candidatos=sugerencias.computeIfAbsent(fila.nombre(),nombre->sugerirMatriculas(nombre,matriculas))
+              .stream().map(Sugerencia::matricula).toList();
           error=candidatos.isEmpty()?"Estudiante no encontrado.":"Estudiante no encontrado. Revisa las sugerencias.";
         }
       } else if (error==null && exactas.size()>1) {
         error="Coincidencia ambigua: hay varias matrículas con ese nombre en el periodo.";
       }
       var talleresFila=fila.talleres().isEmpty()?List.of(""):fila.talleres();
-      resultado.addAll(revision.validar(fila.numero(),fila.nombre(),talleresFila,elegida,candidatos,error));
+      boolean porRevisar=fila.error()==null && elegida==null;
+      var evidencias=porRevisar?candidatos.stream().map(m->new Evidencia(m.id(),
+          ImportacionTalleres.comparar(fila.nombre(),m.nombres(),m.apellidos()).evidencias())).toList():List.<Evidencia>of();
+      resultado.addAll(revision.validar(fila.numero(),fila.nombre(),talleresFila,elegida,candidatos,error,porRevisar,evidencias));
     }
     return resultado;
   }
@@ -184,17 +190,17 @@ public class CertificadosTaller {
     if (candidatas.isEmpty())
       throw invalido("La matrícula elegida no es elegible en el periodo seleccionado.");
     var matricula=candidatas.getFirst();
-    return new RevisionImportacion(anio).validar(fila,matricula.nombre(),talleresFila,matricula,List.of(matricula),null);
+    return new RevisionImportacion(anio).validar(fila,matricula.nombre(),talleresFila,matricula,List.of(matricula),null,false,List.of());
   }
 
-  private record Sugerencia(int distancia,List<Matricula> candidatas) {}
+  private record Sugerencia(Matricula matricula,int puntuacion) {}
 
-  private static List<Matricula> sugerirMatriculas(List<String> palabras,Map<List<String>,List<Matricula>> matriculas) {
-    return matriculas.entrySet().stream()
-        .map(e->new Sugerencia(ImportacionTalleres.distanciaSugerencia(palabras,e.getKey()),e.getValue()))
-        .filter(s->s.distancia()!=Integer.MAX_VALUE)
-        .sorted(java.util.Comparator.comparingInt(Sugerencia::distancia))
-        .flatMap(s->s.candidatas().stream()).limit(8).toList();
+  private static List<Sugerencia> sugerirMatriculas(String nombre,Map<List<String>,List<Matricula>> matriculas) {
+    return matriculas.values().stream().flatMap(List::stream)
+        .map(m->new Sugerencia(m,ImportacionTalleres.comparar(nombre,m.nombres(),m.apellidos()).puntuacion()))
+        .filter(s->s.puntuacion()>0)
+        .sorted(java.util.Comparator.comparingInt(Sugerencia::puntuacion).reversed())
+        .limit(8).toList();
   }
 
   private java.util.Set<List<String>> nombresDeEstudiantes(java.util.Set<List<String>> buscados) {
@@ -226,7 +232,7 @@ public class CertificadosTaller {
     }
 
     private List<RevisionFila> validar(int fila,String nombre,List<String> talleresFila,Matricula matricula,
-        List<Matricula> candidatos,String diagnostico) {
+        List<Matricula> candidatos,String diagnostico,boolean porRevisar,List<Evidencia> evidencias) {
       var resultado=new ArrayList<RevisionFila>();
       for (String nombreTaller:talleresFila) {
         String claveTaller=ImportacionTalleres.clave(nombreTaller);
@@ -244,7 +250,7 @@ public class CertificadosTaller {
         }
         resultado.add(new RevisionFila(fila,nombre,matricula==null?null:matricula.nivel(),
             matricula==null?null:matricula.grado(),matricula==null?null:matricula.seccion(),
-            nombreTaller,matricula,candidatos,compatible?taller.id():null,error));
+            nombreTaller,matricula,candidatos,compatible?taller.id():null,error,porRevisar,evidencias));
       }
       return resultado;
     }
