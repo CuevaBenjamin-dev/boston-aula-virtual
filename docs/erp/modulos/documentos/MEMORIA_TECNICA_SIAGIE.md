@@ -556,3 +556,26 @@ En el Excel revisado hay prenombres omitidos, diferencias ortográficas y una fi
 - `apps/erp/api/src/main/java/pe/boston/erp/documentos/api/SiagieController.java` admite `codigoComoCe` únicamente en la confirmación individual de un original. `IncorporacionSiagie.java` conserva DNI válido como usuario preferente y usa el código textual solo si falta DNI. Si faltan ambos, deja la incorporación en revisión. Un código genérico conserva una identificación provisional respaldada por la libreta. Una declaración individual permite registrar carné de extranjería, con auditoría, sin alterar el original. El flujo comprueba titular y ámbito y serializa el alta. El procedimiento individual requiere que el ámbito y el tutor del original sean los ya institucionalizados, sin altas adicionales de tutor.
 - `apps/erp/api/src/main/java/pe/boston/erp/documentos/application/LotesSiagie.java`, `ProcesamientoLibretas.java` y `documentos/infrastructure/ConciliacionSiagie.java` permiten diagnosticar e identificar libretas sin DNI por código. El original mantiene la protección privada e idempotencia del flujo existente. `apps/erp/api/src/main/resources/db/migration/V24__identificador_estudiantil_siagie.sql` registra la declaración excepcional y delimita la integridad de fichas históricas sin fecha de nacimiento, conservando las validaciones ordinarias.
 - `apps/erp/api/src/main/java/pe/boston/erp/plataforma/IntegracionInstitucional.java` identifica la fuente del usuario reservado. `services/identidad/src/main/java/pe/boston/identidad/IntegracionCuentasController.java` acepta códigos numéricos de hasta 24 caracteres, incluidos ceros iniciales, solo en la integración histórica. No activa la cuenta al incorporarla. `RegistroFamiliar.java`, `SolicitudesAccesoController.java` del ERP y `apps/aula/web/src/pages/RegistroFamiliar.tsx` admiten, para estudiantes del periodo excepcional, el código vinculado. `V11__identificador_estudiantil_familiar.sql` amplía la columna textual de Identidad. El apoderado y los flujos ordinarios conservan los requisitos anteriores.
+
+### Pruebas automatizadas y comparación con la base
+
+Pasaron 14 pruebas focalizadas de ERP API, las 19 pruebas de Identidad, 15 pruebas de ERP Web y tres de Aula Web. Compilaron los cuatro componentes afectados. Las pruebas sintéticas de coincidencias y revisión cubren el orden de palabras, repeticiones, diferencias ortográficas, apellidos frecuentes, evidencia visible y corrección conjunta. Las pruebas de incorporación cubren código con ceros iniciales, código provisional, declaración de CE, ausencia de identificadores, conflicto, idempotencia y cuenta en resguardo. La consulta de arquitectura verificó el alcance modular.
+
+El CI general de `ef93f66` ejecutó 83 pruebas de ERP API, con un fallo y dos omisiones. Falló la misma aserción sobre el envío ordinario a Identidad en `IncorporacionSiagieTest.confirmaPorLoteYEnParaleloSinProyectarHistoriaYPermiteIngresoOrdinario` que ya fallaba en la base `add6015`. Las nuevas pruebas de esta intervención pasaron y la aserción existente conserva su contenido. [CI de la actualización](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52675433746) · [CI de la base](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52624778738).
+
+### Activación y respaldo en producción
+
+El commit `ef93f66c176e1c3501e6c016ab2dc6742924736c` quedó activo el 30/12/2026 UTC. El desplegador verificó el respaldo privado `privado/respaldos/20261230T040403Z` antes de aplicar ERP V24 e Identidad V11. El respaldo incluye las bases de ERP, Aula e Identidad y el almacenamiento privado de SeaweedFS. Compose activó las cuatro referencias inmutables del manifiesto y confirmó su salud. [Despliegue 52675434758](https://github.com/CuevaBenjamin-dev/boston-aula-virtual/actions/runs/52675434758).
+
+| Componente | Digest del manifiesto aplicado |
+|---|---|
+| Identidad | `sha256:5b9cc163b4b03e0d0211e6ba415194fdbde50aa6b9695a6e4578df619ced9721` |
+| ERP API | `sha256:54359709420c5f927e738411b51515df1af1051f75c1935d1cd9c04c719d54fd` |
+| ERP Web | `sha256:69e794d433c59a6f860c116b1bb82f2cdf8da6222480657af438e6f660fd65e3` |
+| Aula Web | `sha256:bc983ab0ef19a6493c2d3cdb946ca0d1306ff9d84a9a12ff9bdd03a2a3f0943c` |
+
+ERP, Aula y el descubrimiento OIDC de Identidad devolvieron HTTP 200 por HTTPS. Los JavaScript y CSS servidos de las dos aplicaciones web coinciden por SHA-256 con sus respectivas imágenes en GHCR. La salud institucional confirmó el rechazo anónimo en las rutas privadas revisadas. Aula API y los proxies permanecieron en sus versiones previas.
+
+### Revisión de las filas reales
+
+En el periodo 2026 y con sesión de Coordinación, las filas 52, 59, 60, 73, 93 y 107 devolvieron un candidato elegible cada una y estado Por revisar. La fila 103 quedó Por revisar sin candidato antes del alta autorizada. En Chrome de escritorio a 1440 px se verificó Revisar solo en filas pendientes, la evidencia del candidato y la ausencia de selección inicial. Cancelar dejó la fila intacta. La revisión se hizo sin crear ni publicar certificados.

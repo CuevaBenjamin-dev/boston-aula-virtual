@@ -137,3 +137,13 @@ El propietario confirmó que el módulo ya está activo en producción. La corre
 | Arquitectura | Completada | Revisión y corrección de solo lectura. Matrículas elegibles del periodo, catálogo y duplicados revalidados en el servidor. Esquema vigente. |
 | Implementación | Completada | ERP Web `add6015` y ERP API `e7d0ef7` activos en producción. |
 | Verificación y pruebas | Completada | Pruebas focalizadas, compilación, Chrome de escritorio y revisión productiva de las nueve filas. Dos coincidencias exactas, seis filas con sugerencias y una sin coincidencia verificable. [Resultados, digests y limitaciones](MEMORIA_TECNICA_SIAGIE.md#resultado-final-en-producción). |
+
+### Revisión asistida e incorporación histórica por código
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | Identificación exacta o revisión explícita, confirmación por fila y alta SIAGIE 2026 mediante DNI o código. |
+| Análisis funcional | Completada | Prenombres omitidos, variantes ortográficas y un original histórico sin DNI explican los casos remitidos. |
+| Arquitectura | Completada | ERP API, ERP Web, Identidad y Aula Web. Migraciones ERP V24 e Identidad V11 y resguardo de la cuenta mediante la integración existente. |
+| Implementación | Completada | Commit `ef93f66`, coincidencias explicadas, revisión conjunta e incorporación idempotente. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#revisión-de-coincidencias-e-identificación-siagie-sin-dni). |
+| Verificación y pruebas | En progreso | Cuatro componentes saludables en producción y Chrome 1440 px verificado. Prevalidación de duplicados en Identidad pendiente antes de incorporar el PDF real. |
