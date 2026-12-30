@@ -579,3 +579,9 @@ ERP, Aula y el descubrimiento OIDC de Identidad devolvieron HTTP 200 por HTTPS. 
 ### Revisión de las filas reales
 
 En el periodo 2026 y con sesión de Coordinación, las filas 52, 59, 60, 73, 93 y 107 devolvieron un candidato elegible cada una y estado Por revisar. La fila 103 quedó Por revisar sin candidato antes del alta autorizada. En Chrome de escritorio a 1440 px se verificó Revisar solo en filas pendientes, la evidencia del candidato y la ausencia de selección inicial. Cancelar dejó la fila intacta. La revisión se hizo sin crear ni publicar certificados.
+
+### Continuación del alta individual en producción
+
+El propietario confirmó que la búsqueda previa en producción devolvió cero fichas de Personas, cero identificadores históricos y cero usuarios coincidentes en Identidad. Con Coordinación se comprobó `GET /api/erp/v1/documentos/siagie/lotes/configuracion-incorporacion` habilitado, `GET /api/erp/v1/personas` sin ficha por el identificador y `POST /api/erp/v1/documentos/certificados-talleres/importar` con los tres talleres de la fila 103 aún pendientes de una matrícula elegible.
+
+El ERP recibió el PDF oficial en un lote privado de una posición mediante `POST /api/erp/v1/documentos/siagie/lotes`, `PUT /{id}/archivos/1` y `POST /{id}/diagnosticar`. `GET /{id}` devolvió `DUPLICADO` con `HASH_REPETIDO`. `LotesSiagie.procesarUno` y `LotesSiagie.duplicado` detectaron un diagnóstico previo de los mismos bytes. `SiagieController.recientes` y `consultar` permiten verificar los lotes visibles. El diagnóstico previo elegible no apareció entre los lotes individuales visibles de la sesión. El alta, la matrícula y la edición privada requieren resolver primero la ubicación y el modo del diagnóstico exacto. Se preparó una consulta privilegiada de solo lectura por huella para ese paso. Los lotes y registros privados se mantienen fuera del repositorio.
