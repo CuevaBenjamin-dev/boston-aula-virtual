@@ -146,4 +146,6 @@ El propietario confirmó que el módulo ya está activo en producción. La corre
 | Análisis funcional | Completada | Prenombres omitidos, variantes ortográficas y un original histórico sin DNI explican los casos remitidos. |
 | Arquitectura | Completada | ERP API, ERP Web, Identidad y Aula Web. Migraciones ERP V24 e Identidad V11 y resguardo de la cuenta mediante la integración existente. |
 | Implementación | Completada | Commit `ef93f66`, coincidencias explicadas, revisión conjunta e incorporación idempotente. [Memoria técnica](MEMORIA_TECNICA_SIAGIE.md#revisión-de-coincidencias-e-identificación-siagie-sin-dni). |
-| Verificación y pruebas | En progreso | Cuatro componentes saludables en producción y Chrome 1440 px verificado. Comprobación de preexistencia en ERP e Identidad con cero coincidencias. Alta individual a la espera de localizar el diagnóstico del original exacto señalado por `HASH_REPETIDO`. |
+| Verificación y pruebas | Completada | Alta individual de CE verificada en producción. Matrícula histórica finalizada, cuenta confirmada por Identidad y primera libreta publicada y vigente con acceso privado. [Resultados](MEMORIA_TECNICA_SIAGIE.md#alta-con-carné-y-publicación-de-la-libreta-en-producción). |
+
+La incorporación individual mediante CE estuvo suspendida por prioridad institucional y se retomó al localizar el diagnóstico exacto del PDF oficial.
