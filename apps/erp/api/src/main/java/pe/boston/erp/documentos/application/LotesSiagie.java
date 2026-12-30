@@ -177,14 +177,12 @@ public class LotesSiagie {
       }
       var datos = resultado.datos();
       var coincidencias = conciliacion.consultar(datos);
-      String identificador=datos.dni()!=null?datos.dni():datos.codigoSiagie()==null?null:"SIAGIE:"+datos.codigoSiagie();
-      String huellaDoc=identificador==null || datos.anio()==null || datos.codigoModular()==null
-          ? null : huella((datos.anio()+"|"+datos.codigoModular()+"|"+identificador).getBytes(StandardCharsets.UTF_8));
+      String huellaDoc=huellaDocumental(datos.anio(),datos.codigoModular(),datos.dni(),datos.codigoSiagie());
       boolean repetida = huellaDoc != null && Boolean.TRUE.equals(db.queryForObject("""
           SELECT EXISTS(SELECT 1 FROM doc_archivos_siagie WHERE huella_documental=?
             AND estado IN ('DIAGNOSTICADO','REVISION'))
           """,Boolean.class,huellaDoc));
-      boolean incompleto = datos.anio() == null || datos.codigoModular() == null || identificador == null;
+      boolean incompleto = huellaDoc == null;
       boolean revisar = coincidencias.requiereRevision() || !resultado.firmasLocalizadas() || repetida || incompleto;
       finalizar(t,revisar ? "REVISION" : "DIAGNOSTICADO",huellaDoc,
           Map.of("pdf",resultado,"conciliacion",coincidencias,"posibleDuplicadoDocumental",repetida,
@@ -197,6 +195,12 @@ public class LotesSiagie {
           """, t.id(), t.posicion(), t.ejecucion());
     }
     return true;
+  }
+
+  static String huellaDocumental(Integer anio,String codigoModular,String dni,String codigoSiagie) {
+    String identificador=dni!=null?dni:codigoSiagie==null?null:"SIAGIE:"+codigoSiagie;
+    return identificador==null || anio==null || codigoModular==null
+        ? null : huella((anio+"|"+codigoModular+"|"+identificador).getBytes(StandardCharsets.UTF_8));
   }
 
   private Turno tomar() {

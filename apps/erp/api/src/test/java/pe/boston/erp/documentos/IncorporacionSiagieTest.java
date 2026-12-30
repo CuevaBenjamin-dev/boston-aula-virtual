@@ -210,8 +210,14 @@ class IncorporacionSiagieTest {
         .content("{}")).andExpect(status().isConflict());
     mvc.perform(post(posicion).with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
       .content("{\"codigoComoCe\":true}")).andExpect(status().isOk()).andExpect(jsonPath("$[0].estado").value("INCORPORADO"));
+    db.update("UPDATE doc_archivos_siagie SET huella_documental=NULL WHERE lote_id=? AND posicion=5",lote);
+    db.update("UPDATE doc_siagie_proceso SET estado='REVISION' WHERE lote_id=? AND posicion=5",lote);
     mvc.perform(post(posicion).with(actor).with(csrf()).contentType(MediaType.APPLICATION_JSON)
         .content("{\"codigoComoCe\":true}")).andExpect(status().isOk()).andExpect(jsonPath("$[0].estado").value("INCORPORADO"));
+    assertEquals(1L,contar("""
+        SELECT count(*) FROM doc_archivos_siagie WHERE lote_id=? AND posicion=5
+          AND huella_documental=encode(sha256(convert_to(?,'UTF8')),'hex')
+        """,lote,"2026|1234567|SIAGIE:"+carnet));
     assertEquals(1L,contar("SELECT count(*) FROM doc_siagie_proceso WHERE lote_id=? AND posicion=5 AND estado='EN_COLA' AND motivo IS NULL",lote));
     assertEquals(1L,contar("SELECT count(*) FROM doc_siagie_proceso WHERE lote_id=? AND posicion=3 AND estado='REVISION' AND motivo='Revisión de otro original'",lote));
     UUID persona=db.queryForObject("SELECT persona_id FROM doc_siagie_estudiantes WHERE codigo_siagie=?",UUID.class,codigo);

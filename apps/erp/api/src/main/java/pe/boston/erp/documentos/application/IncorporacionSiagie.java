@@ -104,7 +104,10 @@ public class IncorporacionSiagie {
         tx.executeWithoutResult(s -> {
           if (codigoComoCe) bloquearProcesamiento(id,numero);
           incorporar(actor,id,numero,posicion!=null && aceptarTutor,null,codigoComoCe);
-          if (codigoComoCe) reanudarLibreta(id,numero);
+          if (codigoComoCe) {
+            completarHuellaDeLibreta(id,numero);
+            reanudarLibreta(id,numero);
+          }
         });
         salida.add(new Resultado(numero,"INCORPORADO",null,null,null));
       } catch (ResponseStatusException e) {
@@ -126,6 +129,21 @@ public class IncorporacionSiagie {
         """,lote,posicion);
     // Respeta el orden de bloqueo del procesador de libretas antes del alta histórica.
     db.query("SELECT posicion FROM doc_siagie_proceso WHERE lote_id=? AND posicion=? FOR UPDATE",r -> {},lote,posicion);
+  }
+
+  private void completarHuellaDeLibreta(UUID lote,int posicion) {
+    var huellas=db.query("""
+        SELECT h.codigo_modular,h.codigo_siagie FROM doc_siagie_documentos_declarados d
+        JOIN doc_siagie_estudiantes h ON h.persona_id=d.persona_id
+        JOIN doc_archivos_siagie a ON (a.lote_id,a.posicion)=(d.lote_id,d.posicion)
+        WHERE d.lote_id=? AND d.posicion=? AND a.huella_documental IS NULL
+          AND a.diagnostico #>> '{pdf,datos,anio}'='2026'
+          AND a.diagnostico #>> '{pdf,datos,codigoSiagie}'=h.codigo_siagie
+        """,(r,n)->LotesSiagie.huellaDocumental(ANIO,r.getString(1),null,r.getString(2)),lote,posicion);
+    if (!huellas.isEmpty()) db.update("""
+        UPDATE doc_archivos_siagie SET huella_documental=?
+        WHERE lote_id=? AND posicion=? AND huella_documental IS NULL
+        """,huellas.getFirst(),lote,posicion);
   }
 
   private void reanudarLibreta(UUID lote,int posicion) {
