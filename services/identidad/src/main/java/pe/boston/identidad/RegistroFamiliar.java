@@ -99,6 +99,28 @@ class RegistroFamiliar {
     },id).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
   }
 
+  List<Map<String,Object>> resueltas(int pagina) {
+    return db.queryForList("""
+      SELECT id,anio,recibido_en::text recibido,apoderado_dni,apoderado_nombre,false AS recordatorio
+      FROM familiar_solicitudes s WHERE s.apoderado_dni IS NOT NULL AND EXISTS (
+        SELECT 1 FROM familiar_estudiantes e WHERE e.solicitud_id=s.id AND e.estado IN ('HABILITADA','PERSONALIZADA'))
+      ORDER BY recibido_en DESC,id LIMIT 25 OFFSET ?
+      """,25L*pagina);
+  }
+
+  long cantidadResueltas() {
+    return db.queryForObject("""
+      SELECT count(*) FROM familiar_solicitudes s WHERE apoderado_dni IS NOT NULL AND EXISTS (
+        SELECT 1 FROM familiar_estudiantes e WHERE e.solicitud_id=s.id AND e.estado IN ('HABILITADA','PERSONALIZADA'))
+      """,Long.class);
+  }
+
+  Map<String,Object> apoderado(UUID id) {
+    return db.queryForList("""
+      SELECT apoderado_dni,apoderado_nombre FROM familiar_solicitudes WHERE id=? AND apoderado_dni IS NOT NULL
+      """,id).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+  }
+
   List<Map<String,Object>> pendientes(int pagina) {
     return db.queryForList("""
       SELECT id,anio,recibido_en::text recibido,apoderado_dni,apoderado_nombre,

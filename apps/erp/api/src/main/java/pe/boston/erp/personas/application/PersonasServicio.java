@@ -347,6 +347,18 @@ public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.p
   }
 
   @Override @Transactional
+  public void vincularApoderadoDeclarado(UUID estudiante,UUID apoderado,String parentesco,
+      Autorizacion autorizacion,Authentication autenticacion) {
+    var actor=permisos.actor(autenticacion); permisos.gestionar(actor);
+    validarVinculo(estudiante,apoderado);
+    List.of(estudiante,apoderado).stream().sorted().forEach(repositorio::bloquear);
+    if (repositorio.apoderamientoActivo(estudiante,apoderado)) return;
+    if (parentesco!=null && repositorio.parentesco(estudiante,apoderado,parentesco)==null)
+      registrarParentesco(estudiante,apoderado,parentesco,autenticacion);
+    vincularApoderado(estudiante,apoderado,parentesco==null,autorizacion,autenticacion);
+  }
+
+  @Override @Transactional
   public UUID registrarApoderado(UUID estudiante, NuevoApoderado p, Authentication actor) {
     if (p==null) throw new IllegalArgumentException("Datos del apoderado requeridos");
     var a=p.autorizacion()==null?null:new AutorizacionEntrada(p.autorizacion().autorizador(),

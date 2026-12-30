@@ -114,6 +114,10 @@ class CuentasSiagieTest {
     assertEquals("RECHAZADA",registroFamiliar.decidir(rechazo.comprobante(),new RegistroFamiliar.Decision(2027,false,Map.of())).get(cuarto.dni()));
     assertEquals(0,db.queryForObject("SELECT count(*) FROM familiar_estudiantes WHERE clave_hash IS NOT NULL",Integer.class));
     assertEquals(new RegistroFamiliar.Conteo(0,0),registroFamiliar.conteo());
+    assertEquals(apoderado.nombre(),registroFamiliar.apoderado(id).get("apoderado_nombre"));
+    assertTrue(registroFamiliar.resueltas(0).stream().anyMatch(fila -> id.equals(fila.get("id"))));
+    assertEquals(401,http.send(HttpRequest.newBuilder(uri("/api/identidad/integracion/v1/familiar/"+id+"/apoderado")).GET().build(),
+        HttpResponse.BodyHandlers.discarding()).statusCode());
     assertEquals(401,http.send(HttpRequest.newBuilder(uri("/api/identidad/integracion/v1/familiar")).GET().build(),
         HttpResponse.BodyHandlers.discarding()).statusCode());
   }

@@ -2,6 +2,7 @@ package pe.boston.erp.plataforma;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.text.Normalizer;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -15,6 +16,12 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.Authentication;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.annotation.Transactional;
+import pe.boston.erp.personas.PersonasParaMatriculas;
+import pe.boston.erp.personas.PersonasParaMatriculas.Autorizacion;
+import pe.boston.erp.personas.PersonasParaMatriculas.NuevoApoderado;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -23,18 +30,72 @@ class SolicitudesAccesoController {
   record Decision(int anio,Boolean aprobar) {}
   record Matricula(UUID id,int anio,String estado) {}
   record Persona(UUID id,String nombre) {}
-  record Estudiante(String dni,String declarado,Persona ficha,String coincidencia,List<Matricula> matriculas,
+  record Estudiante(String dni,String estado,String declarado,Persona ficha,String coincidencia,List<Matricula> matriculas,
       int libretas2026,String cuenta,boolean elegible) {}
+  record Vinculo(String estudiante,boolean verificado,String nombres,String apellidos,String telefono,
+      String parentesco,String autorizador,String medio,String referencia) {}
+  private final PersonasParaMatriculas personas;
   private final IntegracionInstitucional identidad;
   private final JdbcTemplate db;
 
-  SolicitudesAccesoController(IntegracionInstitucional identidad,JdbcTemplate db) {
-    this.identidad=identidad; this.db=db;
+  SolicitudesAccesoController(IntegracionInstitucional identidad,JdbcTemplate db,PersonasParaMatriculas personas) {
+    this.identidad=identidad; this.db=db; this.personas=personas;
   }
 
   @GetMapping
   ResponseEntity<?> listar(@RequestParam(defaultValue="0") int pagina) {
     return privadaJson(identidad.registroFamiliar("?pagina="+Math.clamp(pagina,0,10000),null));
+  }
+
+  @GetMapping("/resueltas")
+  ResponseEntity<?> resueltas(@RequestParam(defaultValue="0") int pagina) {
+    return privadaJson(identidad.registroFamiliar("/resueltas?pagina="+Math.clamp(pagina,0,10000),null));
+  }
+
+  @GetMapping("/{id}/apoderado")
+  ResponseEntity<?> apoderado(@PathVariable UUID id,Authentication actor) {
+    var dni=dniApoderado(id);
+    return privada(java.util.Collections.singletonMap("ficha",
+        personas.buscarPorDocumento("DNI","PE",dni,actor)));
+  }
+
+  @PostMapping("/{id}/apoderamiento")
+  @Transactional
+  ResponseEntity<?> vincular(@PathVariable UUID id,@RequestBody Vinculo vinculo,Authentication actor) {
+    if (!vinculo.verificado()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Confirma la verificación institucional");
+    var estudiante=contrastar(id).stream().filter(e -> e.dni().equals(vinculo.estudiante()) && e.ficha()!=null
+        && List.of("HABILITADA","PERSONALIZADA").contains(e.estado())).findFirst()
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,"Se requiere un estudiante aprobado con ficha única"));
+    UUID titular=estudiante.ficha().id();
+    String dni=dniApoderado(id);
+    UUID adulto=personas.buscarPorDocumento("DNI","PE",dni,actor);
+    if (titular.equals(adulto)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"El apoderado debe ser otra persona");
+    String parentesco=vinculo.parentesco()==null || vinculo.parentesco().isBlank()?null:vinculo.parentesco().strip();
+    var autorizacion=parentesco!=null?null:new Autorizacion(vinculo.autorizador(),vinculo.medio(),Instant.now(),vinculo.referencia());
+    if (adulto==null) {
+      adulto=personas.registrarApoderado(titular,new NuevoApoderado(vinculo.nombres(),vinculo.apellidos(),vinculo.telefono(),
+          null,"DNI","PE",dni,parentesco==null,parentesco,autorizacion),actor);
+    } else {
+      personas.vincularApoderadoDeclarado(titular,adulto,parentesco,autorizacion,actor);
+    }
+    return privada(Map.of("ficha",adulto));
+  }
+
+  private String dniApoderado(UUID id) {
+    String dni=identidad.registroFamiliar("/"+id+"/apoderado",null).path("apoderado_dni").asText();
+    if (!dni.matches("[0-9]{8}")) throw new ResponseStatusException(HttpStatus.CONFLICT,"La solicitud no tiene DNI del apoderado");
+    return dni;
+  }
+
+  @ExceptionHandler(IllegalArgumentException.class)
+  ResponseEntity<?> entradaInvalida(IllegalArgumentException error) {
+    return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(Map.of("mensaje",error.getMessage()));
+  }
+
+  @ExceptionHandler(DataIntegrityViolationException.class)
+  ResponseEntity<?> conflictoDeVigencia() {
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+        .body(Map.of("mensaje","El vínculo o el documento coincide con otro registro. Revisa Personas."));
   }
 
   @GetMapping("/conteo")
@@ -75,7 +136,7 @@ class SolicitudesAccesoController {
         OR EXISTS (SELECT 1 FROM doc_siagie_estudiantes h JOIN doc_siagie_cuentas c ON c.persona_id=h.persona_id
           WHERE h.persona_id=p.id AND h.codigo_siagie=? AND c.tipo='ESTUDIANTE' AND c.usuario=h.codigo_siagie)
         """,(r,n)->new Persona(r.getObject(1,UUID.class),r.getString(2)),dni,dni);
-    if (fichas.size()!=1) return new Estudiante(dni,nombre,null,fichas.isEmpty()?"SIN_FICHA":"DNI_AMBIGUO",
+    if (fichas.size()!=1) return new Estudiante(dni,dato.path("estado").asText(),nombre,null,fichas.isEmpty()?"SIN_FICHA":"DNI_AMBIGUO",
         List.of(),0,cuenta,false);
     Persona ficha=fichas.getFirst();
     List<Matricula> matriculas=db.query("""
@@ -92,7 +153,7 @@ class SolicitudesAccesoController {
       cuenta="CONFLICTO";
     boolean elegible=historica
         && !List.of("BLOQUEADA","CONFLICTO").contains(cuenta) && (dni.matches("[0-9]{8}") || !"SIN_CUENTA".equals(cuenta));
-    return new Estudiante(dni,nombre,ficha,coincidencia,matriculas,libretas,cuenta,elegible);
+    return new Estudiante(dni,dato.path("estado").asText(),nombre,ficha,coincidencia,matriculas,libretas,cuenta,elegible);
   }
 
   static String coincidenciaNombre(String declarado,String registrado) {

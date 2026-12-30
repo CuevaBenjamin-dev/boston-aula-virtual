@@ -7,7 +7,7 @@ import { rutaSolicitudesAcceso as ruta, solicitudesAccesoActualizadas } from '..
 type Solicitud = { id: string; anio: number; recibido: string; apoderado_dni: string; apoderado_nombre: string; recordatorio: boolean }
 type Pagina = { total: number; solicitudes: Solicitud[] }
 type Estudiante = {
-  dni: string; declarado: string; ficha: {id: string; nombre: string} | null; coincidencia: string
+  dni: string; estado: string; declarado: string; ficha: {id: string; nombre: string} | null; coincidencia: string
   matriculas: {id: string; anio: number; estado: string}[]; libretas2026: number; cuenta: string; elegible: boolean
 }
 const textos: Record<string,string> = {
@@ -21,6 +21,10 @@ const textos: Record<string,string> = {
 
 export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
   const [pagina, cambiarPagina] = useState(0)
+  const [historial, setHistorial] = useState(false)
+  const [vinculo, setVinculo] = useState<string | null>(null)
+  const [fichaAdulto, setFichaAdulto] = useState<string | null>(null)
+  const listado = ruta + (historial ? '/resueltas' : '') + '?pagina=' + pagina
   const [datos, setDatos] = useState<Pagina | null>(null)
   const [foco, setFoco] = useState<Solicitud | null>(null)
   const [estudiantes, setEstudiantes] = useState<Estudiante[] | null>(null)
@@ -32,16 +36,16 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
 
   useEffect(() => {
     let activo = true
-    const consultar = () => void erp<Pagina>(ruta + '?pagina=' + pagina, sesion)
+    const consultar = () => void erp<Pagina>(listado, sesion)
       .then(d => { if (activo) setDatos(d) })
       .catch(e => { if (activo) setError(e.message) })
     consultar()
     const reloj = window.setInterval(consultar, 15000)
     return () => { activo = false; window.clearInterval(reloj) }
-  }, [sesion, pagina])
+  }, [sesion, listado])
 
   async function abrir(solicitud: Solicitud) {
-    setOcupado(true); setError(''); setAviso('')
+    setOcupado(true); setError(''); setAviso(''); setVinculo(null)
     try {
       const detalle = await erp<Estudiante[]>(ruta + '/' + solicitud.id, sesion)
       setFoco(solicitud); setEstudiantes(detalle); cambiarAnio(solicitud.anio)
@@ -58,7 +62,32 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
       const resumen = Object.values(resultados).map(estado => textos[estado] ?? estado)
       setAviso(resumen.join(' · '))
       setFoco(null); setEstudiantes(null)
-      setDatos(await erp<Pagina>(ruta + '?pagina=' + pagina, sesion))
+      setDatos(await erp<Pagina>(listado, sesion))
+    } catch (e) { setError(String(e)) }
+    finally { setOcupado(false) }
+  }
+
+  async function abrirVinculo(estudiante: string) {
+    if (!foco) return
+    setOcupado(true); setError(''); setAviso('')
+    try {
+      const adulto = await erp<{ ficha: string | null }>(ruta + '/' + foco.id + '/apoderado', sesion)
+      setFichaAdulto(adulto.ficha)
+      setVinculo(estudiante)
+    } catch (e) { setError(String(e)) }
+    finally { setOcupado(false) }
+  }
+
+  async function guardarVinculo(form: HTMLFormElement) {
+    if (!foco || !vinculo || ocupado) return
+    const datos = new FormData(form)
+    setOcupado(true); setError('')
+    try {
+      await erp(ruta + '/' + foco.id + '/apoderamiento', sesion, 'POST', {
+        ...Object.fromEntries(datos), estudiante: vinculo, verificado: datos.has('verificado'),
+      })
+      setVinculo(null)
+      setAviso('Apoderamiento vigente registrado en Personas.')
     } catch (e) { setError(String(e)) }
     finally { setOcupado(false) }
   }
@@ -112,17 +141,49 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
             </span>) : 'Sin matrícula 2026/2027'}</dd>
             <dt>Documentos 2026</dt><dd>{e.libretas2026 ? `Libretas publicadas: ${e.libretas2026}` : 'Pendiente o sin publicación'}</dd>
             <dt>Cuenta</dt><dd>{textos[e.cuenta]}</dd>
+            {historial && <><dt>Resultado</dt><dd>{textos[e.estado]}</dd></>}
           </dl>
+          {historial && puedeAbrirExpediente && e.ficha && ['HABILITADA', 'PERSONALIZADA'].includes(e.estado) &&
+            <button className="per-secundario" type="button" disabled={ocupado}
+              onClick={() => void abrirVinculo(e.dni)}>Registrar apoderamiento</button>}
+          {vinculo === e.dni && <form onSubmit={evento => { evento.preventDefault(); void guardarVinculo(evento.currentTarget) }}>
+            <fieldset disabled={ocupado}>
+              <legend>Apoderamiento de {foco.apoderado_nombre}</legend>
+              {fichaAdulto ? <p><Link to={'/personas/' + fichaAdulto}>Revisar ficha y teléfono en Personas</Link></p>
+                : <div className="per-dos-columnas">
+                  <label className="per-campo">Nombres verificados<input name="nombres" required /></label>
+                  <label className="per-campo">Apellidos verificados<input name="apellidos" required /></label>
+                  <label className="per-campo">Teléfono del apoderado<input name="telefono" type="tel" required /></label>
+                </div>}
+              <label className="per-campo">Parentesco verificado
+                <input name="parentesco" />
+              </label>
+              <p className="per-texto">Para una autorización sin parentesco, deja vacío el parentesco y completa el sustento.</p>
+              <div className="per-dos-columnas">
+                <label className="per-campo">Persona que autorizó<input name="autorizador" /></label>
+                <label className="per-campo">Medio de verificación<input name="medio" /></label>
+                <label className="per-campo">Referencia del sustento<input name="referencia" /></label>
+              </div>
+              <label><input name="verificado" type="checkbox" required /> Verifiqué la identidad y el vínculo con una fuente institucional.</label>
+              <div className="per-acciones">
+                <button type="button" className="per-secundario" onClick={() => setVinculo(null)}>Cancelar</button>
+                <button type="submit" className="boton-principal">Guardar apoderamiento</button>
+              </div>
+            </fieldset>
+          </form>}
         </article>)}</div>
-        <div className="per-acciones">
+        {!historial && <div className="per-acciones">
           <button className="per-secundario" type="button" disabled={ocupado} onClick={() => void resolver(false)}>Rechazar</button>
           <button className="boton-principal" type="button" disabled={ocupado || !estudiantes.some(e => e.elegible)}
             onClick={() => void resolver(true)}>Aprobar tras validación</button>
-        </div>
+        </div>}
       </section>
     </> : <section className="per-panel">
-      <header className="per-panel-cabecera"><h3>Solicitudes pendientes</h3><span>{datos ? datos.total : 'Consultando…'}</span></header>
-      {datos?.solicitudes.length === 0 && <p className="per-vacio" role="status">No hay solicitudes pendientes en esta página.</p>}
+      <header className="per-panel-cabecera"><h3>{historial ? "Solicitudes aprobadas" : "Solicitudes pendientes"}</h3><span>{datos ? datos.total : 'Consultando…'}</span></header>
+      <button type="button" className="per-secundario" disabled={ocupado} onClick={() => {
+        setHistorial(!historial); cambiarPagina(0); setDatos(null); setError('')
+      }}>{historial ? 'Ver pendientes' : 'Ver aprobadas'}</button>
+      {datos?.solicitudes.length === 0 && <p className="per-vacio" role="status">No hay solicitudes en esta página.</p>}
       <div role="list">{datos?.solicitudes.map(s => <div className="per-fila" role="listitem" key={s.id}>
         <div><strong>{s.apoderado_nombre}</strong>
           <small>Estudiantes {s.anio} · {new Date(s.recibido).toLocaleString('es-PE')}</small>

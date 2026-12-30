@@ -29,6 +29,14 @@ class RegistroFamiliarController {
     return privado(Map.of("total",servicio.cantidad(),"solicitudes",servicio.pendientes(Math.clamp(pagina,0,10000))));
   }
 
+  @GetMapping("/api/identidad/integracion/v1/familiar/resueltas")
+  ResponseEntity<?> resueltas(@RequestParam(defaultValue="0") int pagina) {
+    return privado(Map.of("total",servicio.cantidadResueltas(),"solicitudes",servicio.resueltas(Math.clamp(pagina,0,10000))));
+  }
+
+  @GetMapping("/api/identidad/integracion/v1/familiar/{id}/apoderado")
+  ResponseEntity<?> apoderado(@PathVariable UUID id) { return privado(servicio.apoderado(id)); }
+
   @GetMapping("/api/identidad/integracion/v1/familiar/conteo")
   ResponseEntity<?> conteo() { return privado(servicio.conteo()); }
 

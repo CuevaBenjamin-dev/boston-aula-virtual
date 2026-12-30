@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import pe.boston.erp.personas.PersonasParaMatriculas;
 import org.mockito.ArgumentMatchers;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,7 +37,7 @@ class SolicitudesAccesoControllerTest {
     var identidad=mock(IntegracionInstitucional.class);
     when(identidad.registroFamiliar("?pagina=0",null))
         .thenReturn(new ObjectMapper().readTree("{\"total\":3,\"solicitudes\":[]}"));
-    var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,mock(JdbcTemplate.class))).build();
+    var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,mock(JdbcTemplate.class),mock(PersonasParaMatriculas.class))).build();
     mvc.perform(get("/api/erp/v1/administracion/solicitudes-acceso"))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control","no-store"))
@@ -64,7 +66,7 @@ class SolicitudesAccesoControllerTest {
     when(db.queryForObject(contains("doc_siagie_publicacion_vigente"),eq(Integer.class),eq(persona))).thenReturn(1);
     var decision=Map.of("anio",2026,"aprobar",true,"elegibles",Map.of(dni,persona));
     when(identidad.registroFamiliar(ruta,decision)).thenReturn(json.valueToTree(Map.of(dni,"HABILITADA")));
-    var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,db)).build();
+    var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,db,mock(PersonasParaMatriculas.class))).build();
     mvc.perform(get(rutaErp)).andExpect(status().isOk())
         .andExpect(jsonPath("$[0].coincidencia").value("NOMBRE_DISTINTO"))
         .andExpect(jsonPath("$[0].elegible").value(true));
@@ -78,4 +80,33 @@ class SolicitudesAccesoControllerTest {
         """)).andExpect(status().isConflict());
     verify(identidad).registroFamiliar(ruta,decision);
   }
+
+  @Test void vinculaSoloUnEstudianteAprobadoAlAdultoDeLaSolicitud() throws Exception {
+    var identidad=mock(IntegracionInstitucional.class);
+    var personas=mock(PersonasParaMatriculas.class);
+    var db=mock(JdbcTemplate.class);
+    var json=new ObjectMapper();
+    UUID solicitud=UUID.randomUUID(), estudiante=UUID.randomUUID(), adulto=UUID.randomUUID();
+    String ruta="/"+solicitud, dni="00007892";
+    when(identidad.registroFamiliar(ruta,null)).thenReturn(json.valueToTree(List.of(
+        Map.of("dni",dni,"nombre","Estudiante Ejemplo","persona",estudiante,"estado","HABILITADA","cuenta","PERSONALIZADA"))));
+    when(identidad.registroFamiliar(ruta+"/apoderado",null)).thenReturn(json.valueToTree(Map.of("apoderado_dni","00007890")));
+    when(db.query(contains("FROM per_personas"),
+        ArgumentMatchers.<RowMapper<SolicitudesAccesoController.Persona>>any(),eq(dni),eq(dni)))
+        .thenReturn(List.of(new SolicitudesAccesoController.Persona(estudiante,"Estudiante Ejemplo")));
+    when(db.queryForObject(contains("doc_siagie_publicacion_vigente"),eq(Integer.class),eq(estudiante))).thenReturn(0);
+    when(personas.buscarPorDocumento("DNI","PE","00007890",null)).thenReturn(adulto);
+    var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,db,personas)).build();
+    var endpoint="/api/erp/v1/administracion/solicitudes-acceso"+ruta+"/apoderamiento";
+    mvc.perform(post(endpoint)
+        .contentType(MediaType.APPLICATION_JSON).content("""
+        {"estudiante":"00007892","verificado":false,"parentesco":"MADRE"}
+        """)).andExpect(status().isBadRequest());
+    mvc.perform(post(endpoint)
+        .contentType(MediaType.APPLICATION_JSON).content("""
+        {"estudiante":"00007892","verificado":true,"parentesco":"MADRE"}
+        """)).andExpect(status().isOk()).andExpect(jsonPath("$.ficha").value(adulto.toString()));
+    verify(personas).vincularApoderadoDeclarado(estudiante,adulto,"MADRE",null,null);
+  }
+
 }
