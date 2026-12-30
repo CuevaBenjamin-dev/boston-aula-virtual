@@ -59,7 +59,7 @@ En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional.
 | Análisis funcional | Completada | Primera activación, reactivación de acceso, revocación acotada y eliminación del bloqueo temporal automático. |
 | Arquitectura | Completada | Identidad, API ERP, ERP Web y Aula Web. Contratos existentes ampliados, sin cambios de esquema. |
 | Implementación | Completada | Ambos cambios activos en el corte consolidado `ce46eba` de Identidad, API ERP, ERP Web y Aula Web. |
-| Verificación y pruebas | En progreso | 37 pruebas y Chrome de escritorio validados en el piloto. Salud, recursos web, acceso privado y aplicación del manifiesto confirmados en producción. Pendiente el cotejo directo de contenedores con `version.env`. [Registro familiar y apoderamiento institucional](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-y-apoderamiento-institucional). |
+| Verificación y pruebas | Completada | 37 pruebas y Chrome de escritorio validados en el piloto. Salud, recursos web y acceso privado confirmados en producción. Los digests configurados en `version.env` coinciden con el manifiesto y sus prefijos con las imágenes de los cuatro contenedores activos. [Registro familiar y apoderamiento institucional](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-y-apoderamiento-institucional). |
 
 
 ## Certificados de talleres
