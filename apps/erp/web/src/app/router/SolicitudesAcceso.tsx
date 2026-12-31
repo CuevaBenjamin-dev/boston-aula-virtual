@@ -23,8 +23,6 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
   const [pagina, cambiarPagina] = useState(0)
   const [historial, setHistorial] = useState(false)
   const [confirmarActualizacion, setConfirmarActualizacion] = useState(false)
-  const [vinculo, setVinculo] = useState<string | null>(null)
-  const [fichaAdulto, setFichaAdulto] = useState<string | null>(null)
   const listado = ruta + (historial ? '/resueltas' : '') + '?pagina=' + pagina
   const [datos, setDatos] = useState<Pagina | null>(null)
   const [foco, setFoco] = useState<Solicitud | null>(null)
@@ -46,7 +44,7 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
   }, [sesion, listado])
 
   async function abrir(solicitud: Solicitud) {
-    setOcupado(true); setError(''); setAviso(''); setVinculo(null); setConfirmarActualizacion(false)
+    setOcupado(true); setError(''); setAviso(''); setConfirmarActualizacion(false)
     try {
       const detalle = await erp<Estudiante[]>(ruta + '/' + solicitud.id, sesion)
       setFoco(solicitud); setEstudiantes(detalle); cambiarAnio(solicitud.anio)
@@ -58,6 +56,17 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
   const actualizar = foco?.anio === 2026
     ? estudiantes?.filter(e => elegibleEnAnio(e) && e.previamenteActivada) ?? [] : []
 
+  async function regularizar() {
+    if (!foco || ocupado) return
+    setOcupado(true); setError(''); setAviso('')
+    try {
+      const resultado = await erp<{ personasCreadas: number; vinculosCreados: number }>(
+        ruta + '/' + foco.id + '/regularizacion?previsualizar=false', sesion, 'POST')
+      setAviso('Personas creadas: ' + resultado.personasCreadas + ' · Vínculos creados: ' + resultado.vinculosCreados)
+    } catch (e) { setError(String(e)) }
+    finally { setOcupado(false) }
+  }
+
   async function resolver(aprobar: boolean, actualizaciones?: string[]) {
     if (!foco || ocupado) return
     setOcupado(true); setError('')
@@ -68,31 +77,6 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
       setAviso(resumen.join(' · '))
       setFoco(null); setEstudiantes(null); setConfirmarActualizacion(false)
       setDatos(await erp<Pagina>(listado, sesion))
-    } catch (e) { setError(String(e)) }
-    finally { setOcupado(false) }
-  }
-
-  async function abrirVinculo(estudiante: string) {
-    if (!foco) return
-    setOcupado(true); setError(''); setAviso('')
-    try {
-      const adulto = await erp<{ ficha: string | null }>(ruta + '/' + foco.id + '/apoderado', sesion)
-      setFichaAdulto(adulto.ficha)
-      setVinculo(estudiante)
-    } catch (e) { setError(String(e)) }
-    finally { setOcupado(false) }
-  }
-
-  async function guardarVinculo(form: HTMLFormElement) {
-    if (!foco || !vinculo || ocupado) return
-    const datos = new FormData(form)
-    setOcupado(true); setError('')
-    try {
-      await erp(ruta + '/' + foco.id + '/apoderamiento', sesion, 'POST', {
-        ...Object.fromEntries(datos), estudiante: vinculo, verificado: datos.has('verificado'),
-      })
-      setVinculo(null)
-      setAviso('Apoderamiento vigente registrado en Personas.')
     } catch (e) { setError(String(e)) }
     finally { setOcupado(false) }
   }
@@ -124,7 +108,6 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
                 <option value={2026}>2026</option><option value={2027}>2027</option>
               </select>
             </label>
-            <p className="per-texto">Verifica la identidad y el vínculo familiar con una fuente institucional antes de aprobar.</p>
             {foco.recordatorio && <p className="per-aviso">Recordatorio de atención 2026</p>}
           </div>
         </div>
@@ -150,38 +133,15 @@ export function SolicitudesAcceso({ sesion }: { sesion: Sesion }) {
               <><dt>Tipo de aprobación</dt><dd>{e.previamenteActivada ? 'Cuenta previamente activada' : 'Pendiente de primera activación'}</dd></>}
             {historial && <><dt>Resultado</dt><dd>{textos[e.estado]}</dd></>}
           </dl>
-          {historial && puedeAbrirExpediente && e.ficha && ['HABILITADA', 'PERSONALIZADA'].includes(e.estado) &&
-            <button className="per-secundario" type="button" disabled={ocupado}
-              onClick={() => void abrirVinculo(e.dni)}>Registrar apoderamiento</button>}
-          {vinculo === e.dni && <form onSubmit={evento => { evento.preventDefault(); void guardarVinculo(evento.currentTarget) }}>
-            <fieldset disabled={ocupado}>
-              <legend>Apoderamiento de {foco.apoderado_nombre}</legend>
-              {fichaAdulto ? <p><Link to={'/personas/' + fichaAdulto}>Revisar ficha y teléfono en Personas</Link></p>
-                : <div className="per-dos-columnas">
-                  <label className="per-campo">Nombres verificados<input name="nombres" required /></label>
-                  <label className="per-campo">Apellidos verificados<input name="apellidos" required /></label>
-                  <label className="per-campo">Teléfono del apoderado<input name="telefono" type="tel" required /></label>
-                </div>}
-              <label className="per-campo">Parentesco verificado
-                <input name="parentesco" />
-              </label>
-              <p className="per-texto">Para una autorización sin parentesco, deja vacío el parentesco y completa el sustento.</p>
-              <div className="per-dos-columnas">
-                <label className="per-campo">Persona que autorizó<input name="autorizador" /></label>
-                <label className="per-campo">Medio de verificación<input name="medio" /></label>
-                <label className="per-campo">Referencia del sustento<input name="referencia" /></label>
-              </div>
-              <label><input name="verificado" type="checkbox" required /> Verifiqué la identidad y el vínculo con una fuente institucional.</label>
-              <div className="per-acciones">
-                <button type="button" className="per-secundario" onClick={() => setVinculo(null)}>Cancelar</button>
-                <button type="submit" className="boton-principal">Guardar apoderamiento</button>
-              </div>
-            </fieldset>
-          </form>}
         </article>)}</div>
+        {historial && foco.anio === 2026 && puedeAbrirExpediente && <div className="per-acciones">
+          <button className="boton-principal" type="button" disabled={ocupado} onClick={() => void regularizar()}>Regularizar vínculos</button>
+        </div>}
+        {foco.anio === 2026 && !puedeAbrirExpediente && !historial &&
+          <p className="per-texto">Dirección o Coordinación puede aprobar esta solicitud y registrar el apoderamiento.</p>}
         {!historial && <div className="per-acciones">
           <button className="per-secundario" type="button" disabled={ocupado} onClick={() => void resolver(false)}>Rechazar</button>
-          <button className="boton-principal" type="button" disabled={ocupado || !estudiantes.some(elegibleEnAnio)}
+          <button className="boton-principal" type="button" disabled={ocupado || !estudiantes.some(elegibleEnAnio) || (foco.anio === 2026 && !puedeAbrirExpediente)}
             onClick={() => actualizar.length ? setConfirmarActualizacion(true) : void resolver(true)}>Aprobar tras validación</button>
         </div>}
         {confirmarActualizacion && <section className="per-aviso" aria-label="Confirmar actualización de contraseña">

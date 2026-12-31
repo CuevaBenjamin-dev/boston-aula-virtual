@@ -347,15 +347,30 @@ public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.p
   }
 
   @Override @Transactional
-  public void vincularApoderadoDeclarado(UUID estudiante,UUID apoderado,String parentesco,
-      Autorizacion autorizacion,Authentication autenticacion) {
+  public UUID registrarApoderadoFamiliar(UUID solicitud,UUID estudiante,String dni,String nombre,Authentication autenticacion) {
     var actor=permisos.actor(autenticacion); permisos.gestionar(actor);
-    validarVinculo(estudiante,apoderado);
-    List.of(estudiante,apoderado).stream().sorted().forEach(repositorio::bloquear);
-    if (repositorio.apoderamientoActivo(estudiante,apoderado)) return;
-    if (parentesco!=null && repositorio.parentesco(estudiante,apoderado,parentesco)==null)
-      registrarParentesco(estudiante,apoderado,parentesco,autenticacion);
-    vincularApoderado(estudiante,apoderado,parentesco==null,autorizacion,autenticacion);
+    var documento=new DocumentoEntrada("DNI","PE",dni);
+    validarDocumento(documento);
+    UUID adulto=UUID.randomUUID();
+    var ahora=repositorio.momento();
+    repositorio.crearApoderadoFamiliar(adulto,nombre,solicitud);
+    repositorio.documento(adulto,documento,dni,ahora);
+    repositorio.evento(adulto,solicitud,"PERSONA_CREADA",actor.sub());
+    registrarVinculoFamiliar(solicitud,estudiante,adulto,actor,ahora);
+    return adulto;
+  }
+
+  @Override @Transactional
+  public void vincularApoderadoFamiliar(UUID solicitud,UUID estudiante,UUID adulto,Authentication autenticacion) {
+    var actor=permisos.actor(autenticacion); permisos.gestionar(actor);
+    registrarVinculoFamiliar(solicitud,estudiante,adulto,actor,repositorio.momento());
+  }
+
+  private void registrarVinculoFamiliar(UUID solicitud,UUID estudiante,UUID adulto,
+      AutorizacionPersonas.Actor actor,Instant ahora) {
+    validarVinculo(estudiante,adulto);
+    repositorio.apoderamientoFamiliar(UUID.randomUUID(),estudiante,adulto,solicitud,actor.sub(),ahora);
+    repositorio.evento(estudiante,solicitud,"APODERAMIENTO_SOLICITUD_FAMILIAR",actor.sub());
   }
 
   @Override @Transactional

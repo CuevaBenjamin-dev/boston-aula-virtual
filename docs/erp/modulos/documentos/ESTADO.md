@@ -61,6 +61,18 @@ En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional.
 | Implementación | Completada | Ambos cambios activos en el corte consolidado `ce46eba` de Identidad, API ERP, ERP Web y Aula Web. |
 | Verificación y pruebas | Completada | 37 pruebas y Chrome de escritorio validados en el piloto. Salud, recursos web y acceso privado confirmados en producción. Los digests configurados en `version.env` coinciden con el manifiesto y sus prefijos con las imágenes de los cuatro contenedores activos. [Registro familiar y apoderamiento institucional](MEMORIA_TECNICA_SIAGIE.md#registro-familiar-y-apoderamiento-institucional). |
 
+### Integración del apoderamiento en la aprobación
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | Alta o reutilización por DNI, vínculo con hijos aprobados, contacto opcional y previsualización histórica antes de regularizar. |
+| Análisis funcional | Completada | 123 solicitudes aprobadas, 80 adultos distintos y 94 pares declarados en Identidad. ERP registraba cero apoderamientos. |
+| Arquitectura | Completada | Proyección auditada en Personas, consulta de vínculos en Matrículas, contrato interno de Identidad y migraciones ERP V25 y V26. |
+| Implementación | Completada | Aprobación y regularización sin formularios adicionales. [Reglas y procedimiento](MEMORIA_TECNICA_SIAGIE.md#apoderamiento-por-declaración-aprobada). |
+| Verificación y pruebas | Completada | Una prueba local confirmó una ficha por DNI y el apoderamiento vigente en dos Matrículas. ERP Web compiló. V26 se aplicó a PostgreSQL sintético. La autorización de producción está pendiente. |
+
+El formulario manual del piloto anterior fue sustituido por la proyección automática de la declaración aprobada. V26 mantiene el nombre completo y la ausencia de parentesco declarado sin alterar los vínculos anteriores. [Flujo vigente](MEMORIA_TECNICA_SIAGIE.md#apoderamiento-por-declaración-aprobada).
+
 
 ## Certificados de talleres
 

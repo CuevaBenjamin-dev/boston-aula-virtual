@@ -31,12 +31,12 @@ public final class PersonaDto {
   public record Condicion(UUID id, String tipo, Instant vigenteDesde, Instant vigenteHasta, String motivoDesactivacion) {}
   public record Parentesco(UUID id, UUID estudianteId, UUID familiarId, String tipo,
     Instant vigenteDesde, Instant vigenteHasta) {}
-  public record Apoderamiento(UUID id, UUID estudianteId, UUID apoderadoId, boolean sinParentesco,
+  public record Apoderamiento(UUID id, UUID estudianteId, UUID apoderadoId, Boolean sinParentesco,
     String autorizador, String medio, Instant verificadoEn, Instant vigenteDesde, Instant vigenteHasta) {}
   public record Provisional(String motivo, String sustentoTipo, String sustentoReferencia,
     Instant registradaEn, Instant regularizadaEn) {}
   public record ReferenciaPersona(String nombres, String apellidos, String tipoDocumento, String numeroDocumento,
-    String sexo) {}
+    String sexo, String telefono) {}
   public record Persona(UUID id, String nombres, String apellidos, LocalDate fechaNacimiento,
     String sexo, String nacionalidad, String telefono, String correo, String direccion,
     List<Documento> documentos, List<Condicion> condiciones, Provisional provisional,

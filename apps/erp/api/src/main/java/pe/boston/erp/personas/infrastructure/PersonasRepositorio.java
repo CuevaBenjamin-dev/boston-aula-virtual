@@ -200,7 +200,7 @@ public class PersonasRepositorio {
         rs.getObject("familiar_id",UUID.class),rs.getString("tipo"),instante(rs,"vigente_desde"),instante(rs,"vigente_hasta")), id,id);
     var apoderamientos = jdbc.query("SELECT * FROM per_apoderamientos WHERE estudiante_id=? OR apoderado_id=? ORDER BY vigente_desde DESC",
       (rs,n) -> new Apoderamiento(rs.getObject("id",UUID.class),rs.getObject("estudiante_id",UUID.class),
-        rs.getObject("apoderado_id",UUID.class),rs.getBoolean("sin_parentesco"),rs.getString("autorizador"),
+        rs.getObject("apoderado_id",UUID.class),rs.getObject("sin_parentesco",Boolean.class),rs.getString("autorizador"),
         rs.getString("medio_verificacion"),instante(rs,"verificado_en"),
         instante(rs,"vigente_desde"),instante(rs,"vigente_hasta")), id,id);
     var relacionados = new java.util.LinkedHashSet<UUID>();
@@ -210,7 +210,7 @@ public class PersonasRepositorio {
     if (!relacionados.isEmpty()) {
       String lugares = String.join(",", java.util.Collections.nCopies(relacionados.size(), "?"));
       var filasRelacionadas = jdbc.query("""
-        SELECT p.id, p.nombres, p.apellidos, p.sexo, d.tipo_codigo, d.numero
+        SELECT p.id, p.nombres, p.apellidos, p.sexo, p.telefono, d.tipo_codigo, d.numero
         FROM per_personas p
         LEFT JOIN LATERAL (
           SELECT tipo_codigo, numero FROM per_documentos
@@ -220,7 +220,7 @@ public class PersonasRepositorio {
         WHERE p.id IN (
         """ + lugares + ")", (rs,n) -> java.util.Map.entry(rs.getObject("id",UUID.class),
           new ReferenciaPersona(rs.getString("nombres"),rs.getString("apellidos"),
-            rs.getString("tipo_codigo"),rs.getString("numero"),rs.getString("sexo"))), relacionados.toArray());
+            rs.getString("tipo_codigo"),rs.getString("numero"),rs.getString("sexo"),rs.getString("telefono"))), relacionados.toArray());
       filasRelacionadas.forEach(v -> referencias.put(v.getKey(),v.getValue()));
     }
     return new Persona(id,(String)p[0],(String)p[1],(LocalDate)p[2],(String)p[3],(String)p[4],
@@ -322,6 +322,18 @@ public class PersonasRepositorio {
 
   public void cerrarParentesco(UUID id, Instant hasta) {
     jdbc.update("UPDATE per_parentescos SET vigente_hasta=? WHERE id=? AND vigente_hasta IS NULL",java.sql.Timestamp.from(hasta),id);
+  }
+
+  public void crearApoderadoFamiliar(UUID id,String nombre,UUID solicitud) {
+    jdbc.update("INSERT INTO per_personas(id,nombres,apellidos,origen_solicitud_familiar) VALUES(?,?,'',?)",
+        id,nombre,solicitud);
+  }
+
+  public void apoderamientoFamiliar(UUID id,UUID estudiante,UUID adulto,UUID solicitud,String operador,Instant desde) {
+    jdbc.update("""
+        INSERT INTO per_apoderamientos(id,estudiante_id,apoderado_id,sin_parentesco,origen_solicitud_familiar,
+          verificador_sub,vigente_desde) VALUES (?,?,?,NULL,?,?,?)
+        """,id,estudiante,adulto,solicitud,operador,java.sql.Timestamp.from(desde));
   }
 
   public void apoderamiento(UUID id, ApoderamientoEntrada p, String verificador, Instant desde) {

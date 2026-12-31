@@ -25,8 +25,8 @@ public interface PersonasParaMatriculas {
   LocalDate fechaNacimiento(UUID persona, Authentication actor);
   UUID vincularApoderado(UUID estudiante, UUID apoderado, boolean sinParentesco,
     Autorizacion autorizacion, Authentication actor);
-  void vincularApoderadoDeclarado(UUID estudiante,UUID apoderado,String parentesco,
-    Autorizacion autorizacion,Authentication actor);
+  void vincularApoderadoFamiliar(UUID solicitud,UUID estudiante,UUID apoderado,Authentication actor);
   UUID registrarApoderado(UUID estudiante, NuevoApoderado apoderado, Authentication actor);
+  UUID registrarApoderadoFamiliar(UUID solicitud,UUID estudiante,String dni,String nombre,Authentication actor);
   void registrarParentesco(UUID estudiante, UUID familiar, String tipo, Authentication actor);
 }

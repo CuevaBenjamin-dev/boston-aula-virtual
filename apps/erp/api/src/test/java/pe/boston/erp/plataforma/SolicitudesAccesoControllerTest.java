@@ -65,6 +65,7 @@ class SolicitudesAccesoControllerTest {
         .thenReturn(List.of(new SolicitudesAccesoController.Matricula(UUID.randomUUID(),2026,"FINALIZADA")));
     when(db.queryForObject(contains("doc_siagie_publicacion_vigente"),eq(Integer.class),eq(persona))).thenReturn(1);
     var decision=Map.of("anio",2026,"aprobar",true,"elegibles",Map.of(dni,persona));
+    when(identidad.registroFamiliar(ruta+"/apoderado",null)).thenReturn(json.valueToTree(Map.of("anio",2027)));
     when(identidad.registroFamiliar(ruta,decision)).thenReturn(json.valueToTree(Map.of(dni,"HABILITADA")));
     var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,db,mock(PersonasParaMatriculas.class))).build();
     mvc.perform(get(rutaErp)).andExpect(status().isOk())
@@ -90,23 +91,18 @@ class SolicitudesAccesoControllerTest {
     String ruta="/"+solicitud, dni="00007892";
     when(identidad.registroFamiliar(ruta,null)).thenReturn(json.valueToTree(List.of(
         Map.of("dni",dni,"nombre","Estudiante Ejemplo","persona",estudiante,"estado","HABILITADA","cuenta","PERSONALIZADA"))));
-    when(identidad.registroFamiliar(ruta+"/apoderado",null)).thenReturn(json.valueToTree(Map.of("apoderado_dni","00007890")));
+    when(identidad.registroFamiliar(ruta+"/apoderado",null)).thenReturn(json.valueToTree(Map.of("anio",2026,"apoderado_dni","00007890","apoderado_nombre","Ejemplo Familiar")));
     when(db.query(contains("FROM per_personas"),
         ArgumentMatchers.<RowMapper<SolicitudesAccesoController.Persona>>any(),eq(dni),eq(dni)))
         .thenReturn(List.of(new SolicitudesAccesoController.Persona(estudiante,"Estudiante Ejemplo")));
     when(db.queryForObject(contains("doc_siagie_publicacion_vigente"),eq(Integer.class),eq(estudiante))).thenReturn(0);
-    when(personas.buscarPorDocumento("DNI","PE","00007890",null)).thenReturn(adulto);
+    var operador=new org.springframework.security.authentication.TestingAuthenticationToken("direccion-prueba","", "ROLE_DIRECCION");
+    when(personas.buscarPorDocumento("DNI","PE","00007890",operador)).thenReturn(adulto);
     var mvc=MockMvcBuilders.standaloneSetup(new SolicitudesAccesoController(identidad,db,personas)).build();
-    var endpoint="/api/erp/v1/administracion/solicitudes-acceso"+ruta+"/apoderamiento";
-    mvc.perform(post(endpoint)
-        .contentType(MediaType.APPLICATION_JSON).content("""
-        {"estudiante":"00007892","verificado":false,"parentesco":"MADRE"}
-        """)).andExpect(status().isBadRequest());
-    mvc.perform(post(endpoint)
-        .contentType(MediaType.APPLICATION_JSON).content("""
-        {"estudiante":"00007892","verificado":true,"parentesco":"MADRE"}
-        """)).andExpect(status().isOk()).andExpect(jsonPath("$.ficha").value(adulto.toString()));
-    verify(personas).vincularApoderadoDeclarado(estudiante,adulto,"MADRE",null,null);
+    var endpoint="/api/erp/v1/administracion/solicitudes-acceso"+ruta+"/regularizacion?previsualizar=false";
+    mvc.perform(post(endpoint).principal(operador)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.personasCreadas").value(0)).andExpect(jsonPath("$.vinculosCreados").value(1));
+    verify(personas).vincularApoderadoFamiliar(solicitud,estudiante,adulto,operador);
   }
 
 }

@@ -144,7 +144,7 @@ class RegistroFamiliar {
 
   Map<String,Object> apoderado(UUID id) {
     return db.queryForList("""
-      SELECT apoderado_dni,apoderado_nombre FROM familiar_solicitudes WHERE id=? AND apoderado_dni IS NOT NULL
+      SELECT anio,apoderado_dni,apoderado_nombre FROM familiar_solicitudes WHERE id=? AND apoderado_dni IS NOT NULL
       """,id).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
   }
 
