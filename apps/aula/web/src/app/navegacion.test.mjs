@@ -8,8 +8,10 @@ const rutas=(tipo,modulos,developer)=>menuVisible(perfil(tipo,tipo==='ADMINISTRA
 test('Estudiante accede al espacio documental y Docente conserva su menú',()=>{
   const estudiante=rutas('ESTUDIANTE');
   const docente=rutas('DOCENTE');
-  assert.deepEqual(estudiante, ['/','/documentos','/cuenta']);
+  assert.deepEqual(estudiante, ['/','/documentos','/plan-lector','/cuenta']);
   assert.equal(tituloRuta('/documentos','ESTUDIANTE'),'Mis documentos');
+  assert.equal(tituloRuta('/plan-lector','ESTUDIANTE'),'Plan Lector 2027');
+  assert.ok(!docente.includes('/plan-lector'));
   assert.ok(docente.includes('/tareas'));
   assert.ok(docente.includes('/notas'));
   assert.ok(!docente.includes('/pagos'));

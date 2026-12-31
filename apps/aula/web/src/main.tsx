@@ -17,6 +17,7 @@ import { api, type NotificacionClase, type Perfil } from "./api";
 import { menuVisible, rutasAplicacion, tituloRuta } from "./app/navegacion";
 import { PageHeadingContext, type HeadingMeta } from "./PageHeading";
 import DocumentosEstudiante from "./pages/DocumentosEstudiante";
+import PlanLectorEstudiante from "./pages/PlanLectorEstudiante";
 import { PortadaAcceso } from "./AccesoVisual";
 import "./style.scss";
 
@@ -109,6 +110,9 @@ function MenuIcono({ ruta }: { ruta: string }) {
       <>
         <path d="M6 3h9l4 4v14H6zM15 3v5h4M9 13h7M9 17h7" />
       </>
+    ),
+    "/plan-lector": (
+      <path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14" />
     ),
     "/tareas": (
       <>
@@ -451,6 +455,10 @@ function Shell() {
                       element={
                         <DocumentosEstudiante usuario={perfil.usuario} />
                       }
+                    />
+                    <Route
+                      path="/plan-lector"
+                      element={<PlanLectorEstudiante usuario={perfil.usuario} />}
                     />
                     <Route
                       path="/cuenta"

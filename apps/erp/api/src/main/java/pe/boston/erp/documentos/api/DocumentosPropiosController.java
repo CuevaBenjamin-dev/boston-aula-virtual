@@ -19,19 +19,22 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import pe.boston.erp.documentos.application.DocumentosPropios;
 import pe.boston.erp.documentos.application.CertificadosTaller;
+import pe.boston.erp.documentos.application.PlanLectorPropio;
 
 @RestController
 @RequestMapping("/api/erp/v1/integracion/documentos-propios")
 public class DocumentosPropiosController {
   private final DocumentosPropios documentos;
   private final CertificadosTaller certificados;
+  private final PlanLectorPropio planLector;
   private final URI estado;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
-  public DocumentosPropiosController(DocumentosPropios documentos,CertificadosTaller certificados,
+  public DocumentosPropiosController(DocumentosPropios documentos,CertificadosTaller certificados,PlanLectorPropio planLector,
       @Value("${BOSTON_IDENTIDAD_URL:http://identidad:9000}") String identidad) {
     this.documentos=documentos;
     this.certificados=certificados;
+    this.planLector=planLector;
     this.estado=URI.create(identidad+"/api/identidad/documentos/estado");
   }
 
@@ -55,6 +58,17 @@ public class DocumentosPropiosController {
   public ResponseEntity<byte[]> certificado(@AuthenticationPrincipal Jwt actor,@PathVariable UUID edicion) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
       .body(certificados.pdfPropio(estudiante(actor),edicion));
+  }
+
+  @GetMapping("/plan-lector")
+  public ResponseEntity<List<PlanLectorPropio.Plan>> planLector(@AuthenticationPrincipal Jwt actor) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(planLector.listar(estudiante(actor)));
+  }
+
+  @GetMapping("/plan-lector/pdf")
+  public ResponseEntity<byte[]> planLectorPdf(@AuthenticationPrincipal Jwt actor) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .body(planLector.leer(estudiante(actor)));
   }
 
   private UUID estudiante(Jwt actor) {

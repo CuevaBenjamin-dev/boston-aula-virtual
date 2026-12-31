@@ -56,6 +56,24 @@ public class DocumentosEstudianteController {
       .body(erp.certificadoPropio(credencial(actor,cliente),edicion));
   }
 
+  @GetMapping("/plan-lector")
+  public ResponseEntity<byte[]> planLector(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+      .body(erp.planLectorPropio(credencial(actor,cliente),false));
+  }
+
+  @GetMapping("/plan-lector/pdf")
+  public ResponseEntity<byte[]> planLectorPdf(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente,
+      @RequestParam(defaultValue="false") boolean descargar) {
+    var disposicion=descargar?ContentDisposition.attachment():ContentDisposition.inline();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .header(HttpHeaders.CONTENT_DISPOSITION,disposicion.filename("plan-lector-2027.pdf").build().toString())
+      .header("X-Content-Type-Options","nosniff")
+      .body(erp.planLectorPropio(credencial(actor,cliente),true));
+  }
+
   private String credencial(OidcUser actor, OAuth2AuthorizedClient cliente) {
     if (actor==null || !"ESTUDIANTE".equals(actor.getClaimAsString("tipo")))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);

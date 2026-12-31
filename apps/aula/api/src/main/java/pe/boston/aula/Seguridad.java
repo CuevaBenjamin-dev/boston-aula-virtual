@@ -63,7 +63,8 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
       .requestMatchers("/actuator/health", "/error", "/oauth2/**", "/login/**").permitAll()
       .requestMatchers(HttpMethod.GET, "/api/sesion", "/api/aula/perfil", "/api/aula/perfil/foto",
         "/api/aula/documentos", "/api/aula/documentos/{edicion}",
-        "/api/aula/documentos/certificados", "/api/aula/documentos/certificados/{edicion}").authenticated()
+        "/api/aula/documentos/certificados", "/api/aula/documentos/certificados/{edicion}",
+        "/api/aula/documentos/plan-lector", "/api/aula/documentos/plan-lector/pdf").authenticated()
       .requestMatchers(HttpMethod.POST, "/api/aula/perfil/foto", "/api/aula/cuentas/mi-clave").authenticated()
       .requestMatchers("/api/**").access((auth, contexto) -> {
         var actual=auth.get();

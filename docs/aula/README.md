@@ -2,6 +2,16 @@
 
 La implementación de Aula conserva su API y Web independientes, la base `aula_boston` y las migraciones Flyway V1–V25. Identidad autentica las cuentas y el ERP es la fuente de verdad institucional. El informe verificable de este corte está en [Aula 01](INCREMENTO_AULA_01_2026-11-20.md).
 
+## Plan Lector 2027
+
+La ruta estudiantil `/plan-lector` reutiliza las tarjetas y acciones de la interfaz documental. `PlanLectorEstudiante.tsx` consulta `GET /api/aula/documentos/plan-lector` y enlaza a `GET /api/aula/documentos/plan-lector/pdf`, con `?descargar=true` para la descarga. `DocumentosEstudianteController` y `ErpCliente.planLectorPropio` reenvían la credencial del estudiante a las rutas equivalentes bajo `/api/erp/v1/integracion/documentos-propios`. El ERP exige el permiso documental existente y consulta el estado de la cuenta en Identidad.
+
+`PlanLectorPropio` usa la referencia ERP de la sesión y las tablas `mat_matriculas` y `ofe_secciones`. Selecciona una matrícula de 2026, con preferencia por la vigente y luego por la finalizada de confirmación más reciente. La respuesta contiene como máximo un plan. También se vuelve a resolver la asignación al pedir el PDF. No requiere migraciones.
+
+Los originales se cargan mediante S3 privado de SeaweedFS con el tipo `application/pdf`, en el bucket `bbs-plan-lector-privado` y prefijo `2027/`. Se usan las claves `primaria-1.pdf` a `primaria-4.pdf`, `primaria-5-6.pdf` y `secundaria-1.pdf` a `secundaria-4.pdf`. La carga del futuro entorno usa esos mismos nueve originales, con el bucket privado y las credenciales del almacén del destino. Verificar los archivos mediante lectura autenticada y comprobar el rechazo del acceso anónimo antes de habilitar las versiones de API ERP, API Aula y Aula Web.
+
+Validación focalizada en Chrome de escritorio en el piloto `bbs-familiar-2026`. Una cuenta sintética con sexto de Primaria finalizado en 2026 y primero de Secundaria vigente en 2027 recibió una sola tarjeta con el PDF compartido de quinto y sexto de Primaria. La vista abrió el PDF y descargó el original byte a byte. La consulta anónima quedó bloqueada. Se comprobaron las copias privadas de los nueve originales.
+
 ## Organización actual
 
 - API: `pe.boston.aula.integraciones` contiene el cliente ERP heredado y su consumidor de eventos. Las demás clases de plataforma y funciones académicas permanecen en `pe.boston.aula` y se extraerán gradualmente.

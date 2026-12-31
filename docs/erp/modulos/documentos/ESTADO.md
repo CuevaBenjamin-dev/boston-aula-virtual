@@ -1,5 +1,9 @@
 # Estado · Documentos
 
+## Plan Lector 2027
+
+Implementación y comprobación local focalizada completadas. El ERP resuelve la asignación por matrícula de 2026 y entrega el PDF desde el almacenamiento privado mediante el contrato de documentos propios. El propietario aprobó manualmente el funcionamiento y la presentación en el piloto y autorizó el despliegue de los tres componentes afectados. [Integración, carga y validación](../../../aula/README.md#plan-lector-2027).
+
 | Verificación | Estado | Evidencia y pendiente |
 |---|---|---|
 | Requisitos | En progreso | Diagnóstico autorizado. [Paquete CLARO](MODULA_CLARO_SIAGIE_INCREMENTO_1.json) listo para revisión previa. Importación formal pendiente. |
