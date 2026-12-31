@@ -2,7 +2,7 @@
 
 ## Plan Lector 2027
 
-Implementación y comprobación local focalizada completadas. El ERP resuelve la asignación por matrícula de 2026 y entrega el PDF desde el almacenamiento privado mediante el contrato de documentos propios. El propietario aprobó manualmente el funcionamiento y la presentación en el piloto y autorizó el despliegue de los tres componentes afectados. [Integración, carga y validación](../../../aula/README.md#plan-lector-2027).
+Implementación y comprobación local focalizada completadas, con aprobación manual del propietario. Producción activa en `467d2b3` para API ERP, API Aula y Aula Web. El ERP resuelve la asignación por matrícula de 2026. Se verificaron los nueve PDF privados, la salud de los servicios y el rechazo anónimo de la utilidad documental. [Integración, carga y comprobaciones](../../../aula/README.md#despliegue-de-plan-lector-2027).
 
 | Verificación | Estado | Evidencia y pendiente |
 |---|---|---|

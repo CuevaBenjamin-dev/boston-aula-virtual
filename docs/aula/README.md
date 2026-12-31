@@ -12,6 +12,20 @@ Los originales se cargan mediante S3 privado de SeaweedFS con el tipo `applicati
 
 Validación focalizada en Chrome de escritorio en el piloto `bbs-familiar-2026`. Una cuenta sintética con sexto de Primaria finalizado en 2026 y primero de Secundaria vigente en 2027 recibió una sola tarjeta con el PDF compartido de quinto y sexto de Primaria. La vista abrió el PDF y descargó el original byte a byte. La consulta anónima quedó bloqueada. Se comprobaron las copias privadas de los nueve originales.
 
+### Despliegue de Plan Lector 2027
+
+El propietario aprobó la revisión manual funcional y visual de escritorio y autorizó el despliegue. El 31/12/2026 se cargaron los nueve originales. A las 22:34:43 UTC se comprobó que las huellas SHA-256 coincidían con los archivos de origen, que el prefijo contenía nueve objetos y que la lectura anónima de cada uno se rechazaba.
+
+Se reutilizó la validación local aprobada. Las imágenes se publicaron en GHCR desde la revisión `467d2b304a7110b87bfe9934985823ff67644003` y se aplicaron juntas con el manifiesto del desplegador `/opt/sistema-bbs/desplegar.sh` y migraciones desactivadas. El procedimiento informó los tres contenedores saludables y confirmó la disponibilidad de Aula, ERP e Identidad. No hubo workflow de publicación ni migraciones.
+
+| Componente | Digest desplegado |
+|---|---|
+| ERP API | `sha256:07c74fb5c63e2946fcdca99ad56513c8459a8dd0f594292135ea9505470f5575` |
+| Aula API | `sha256:bf5b0d3b53753ea3fac78fed58ac66e86b040870444bec15db276f56e91eba15` |
+| Aula Web | `sha256:2adbe8b6a06bcae2e67a0a0a9f356dcfcf3d6a4c7563ab55a84fcf6727b4462c` |
+
+La ruta web sirvió `/assets/index-BYYiEJVr.js` con la misma huella que la imagen publicada. Los metadatos, la apertura y la descarga devolvieron HTTP 401 sin sesión. La comprobación visual, la apertura y la descarga con una sesión estudiantil en producción quedan pendientes de disponer de esa sesión.
+
 ## Organización actual
 
 - API: `pe.boston.aula.integraciones` contiene el cliente ERP heredado y su consumidor de eventos. Las demás clases de plataforma y funciones académicas permanecen en `pe.boston.aula` y se extraerán gradualmente.

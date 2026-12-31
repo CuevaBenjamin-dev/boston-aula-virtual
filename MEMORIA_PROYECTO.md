@@ -2,7 +2,7 @@
 
 ## Plan Lector 2027
 
-El Aula Virtual incorpora una vista privada para estudiantes debajo de Mis documentos. El ERP asigna un único PDF desde la matrícula de 2026. Los grados quinto y sexto de Primaria comparten un archivo y quinto de Secundaria queda sin asignación. El propietario aprobó la revisión manual funcional y visual en el piloto y autorizó el despliegue. [Arquitectura y carga](docs/aula/README.md#plan-lector-2027).
+El Aula Virtual incorpora una vista privada para estudiantes debajo de Mis documentos. El ERP asigna un único PDF desde la matrícula de 2026. Los grados quinto y sexto de Primaria comparten un archivo y quinto de Secundaria queda sin asignación. El propietario aprobó la revisión manual funcional y visual en el piloto. La versión `467d2b3` quedó activa en producción el 31/12/2026 con los nueve originales en SeaweedFS privado. [Validaciones y digests](docs/aula/README.md#despliegue-de-plan-lector-2027).
 
 ## Registro familiar 2026 y apoderamientos
 
