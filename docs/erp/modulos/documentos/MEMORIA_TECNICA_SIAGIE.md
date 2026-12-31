@@ -672,6 +672,18 @@ En Solicitudes de acceso, Dirección o Coordinación aprueba normalmente. El ERP
 
 La interfaz de `SolicitudesAcceso.tsx` conserva la aprobación y una acción por solicitud histórica. `PersonasModulo.tsx` muestra «Nombre declarado» en las fichas sin separación de apellidos y «Solicitud familiar aprobada» en los nuevos vínculos. Matrículas sigue consultando el apoderamiento vigente de cada estudiante.
 
-El lanzamiento requiere autorización, respaldo previo, V25 y V26 en API ERP y las versiones correspondientes de Identidad y ERP Web. La regularización de datos históricos de producción queda pendiente de autorización.
+El lanzamiento incluyó un respaldo previo, V25 y V26 en API ERP y las versiones correspondientes de Identidad y ERP Web. La autorización cubrió el despliegue y la regularización histórica.
 
 La comprobación focalizada `ApoderamientoFamiliarTest` pasó con PostgreSQL sintético y V26. Confirmó el nombre declarado en una única ficha de Personas y el apoderamiento vigente en las Matrículas de dos estudiantes. El mismo caso comprobó que la regularización era idempotente y conservaba un vínculo cerrado. ERP Web compiló para la revisión de escritorio.
+
+#### Producción y regularización del 31/12/2026
+
+Se publicó `35d5df2f16404fb8c3b6b2a641460c865fa31bd0` desde la caché local en GHCR y se aplicó el manifiesto mediante `/opt/sistema-bbs/desplegar.sh yes`. El historial del VPS detectó únicamente V25 y V26 pendientes, ambas en API ERP. Antes del corte el desplegador verificó `privado/respaldos/20261231T124542Z`. El respaldo incluye las tres bases, el almacenamiento privado y la configuración necesaria para recuperar BBS. El desplegador recreó los tres contenedores seleccionados, confirmó la salud institucional y el rechazo del acceso anónimo. ERP Web sirvió `/assets/index-C-Spk4Kv.js`. Se reutilizó la validación local ya aprobada.
+
+| Componente | Digest aplicado |
+|---|---|
+| Identidad | `sha256:dc68277d2285defad6d5f4ec7659cbbf9acaf3911f875ae13379b07aff0b2a5e` |
+| API ERP | `sha256:c4278cb844b89f605e893b027ae1af2e172c973fc0356f4545dfbdc1d7a3cd0d` |
+| ERP Web | `sha256:1cb030a70474add399d7741939fa1c251a0c4dddb6e4a36beee13cf66b30591f` |
+
+Con la sesión institucional se procesaron las 143 solicitudes aprobadas de 2026 devueltas por el historial mediante `POST /api/erp/v1/administracion/solicitudes-acceso/{id}/regularizacion?previsualizar=false`. Se crearon 92 fichas por DNI y 109 apoderamientos vigentes. Se registraron 51 coincidencias con vínculos que ya estaban vigentes al procesar la solicitud, incluidas solicitudes repetidas del mismo par. El lote terminó sin errores HTTP, casos pendientes ni reactivaciones. La comprobación focalizada posterior encontró una misma ficha en Personas y en dos contextos de Matrículas del periodo 2026.

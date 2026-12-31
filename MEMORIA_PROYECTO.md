@@ -4,4 +4,4 @@
 
 La aprobación administrativa y la regularización de una solicitud aprobada usan el DNI y el nombre completo declarado para crear o reutilizar una única ficha del adulto y vincularla a los estudiantes aprobados. El vínculo conserva la referencia a la solicitud y al operador. El parentesco queda sin declarar y el contacto puede faltar. Los vínculos vigentes se reutilizan y los cerrados conservan su estado. Véase el [flujo vigente y su validación](docs/erp/modulos/documentos/MEMORIA_TECNICA_SIAGIE.md#apoderamiento-por-declaración-aprobada).
 
-El cambio está preparado en local. Su lanzamiento requiere autorización y el respaldo previsto para las migraciones del ERP.
+Activo en producción desde el 31/12/2026 con la revisión `35d5df2`. El desplegador verificó el respaldo previo y aplicó V25 y V26 en ERP. La regularización completó 143 solicitudes aprobadas de 2026, creó 92 fichas y registró 109 vínculos vigentes, sin errores de operación. El cotejo autenticado confirmó una ficha de Personas compartida por dos expedientes de Matrículas. [Evidencia del corte](docs/erp/modulos/documentos/MEMORIA_TECNICA_SIAGIE.md#producción-y-regularización-del-31122026).

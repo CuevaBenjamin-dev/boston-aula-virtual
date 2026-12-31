@@ -69,9 +69,9 @@ En v1.58 el acceso estudiantil documental pasa al registro familiar excepcional.
 | Análisis funcional | Completada | 123 solicitudes aprobadas, 80 adultos distintos y 94 pares declarados en Identidad. ERP registraba cero apoderamientos. |
 | Arquitectura | Completada | Proyección auditada en Personas, consulta de vínculos en Matrículas, contrato interno de Identidad y migraciones ERP V25 y V26. |
 | Implementación | Completada | Aprobación y regularización sin formularios adicionales. [Reglas y procedimiento](MEMORIA_TECNICA_SIAGIE.md#apoderamiento-por-declaración-aprobada). |
-| Verificación y pruebas | Completada | Una prueba local confirmó una ficha por DNI y el apoderamiento vigente en dos Matrículas. ERP Web compiló. V26 se aplicó a PostgreSQL sintético. La autorización de producción está pendiente. |
+| Verificación y pruebas | Completada | Prueba sintética y compilación reutilizadas. Cotejo focalizado en producción de la misma ficha de apoderado en dos Matrículas. |
 
-El formulario manual del piloto anterior fue sustituido por la proyección automática de la declaración aprobada. V26 mantiene el nombre completo y la ausencia de parentesco declarado sin alterar los vínculos anteriores. [Flujo vigente](MEMORIA_TECNICA_SIAGIE.md#apoderamiento-por-declaración-aprobada).
+Producción activa con `35d5df2`, respaldo previo verificado y migraciones V25 y V26 aplicadas. Se regularizaron 143 solicitudes con 92 fichas y 109 vínculos nuevos. El cotejo confirmó una ficha en dos Matrículas. [Evidencia del cierre](MEMORIA_TECNICA_SIAGIE.md#producción-y-regularización-del-31122026).
 
 
 ## Certificados de talleres
