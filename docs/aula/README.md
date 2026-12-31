@@ -16,15 +16,19 @@ Validación focalizada en Chrome de escritorio en el piloto `bbs-familiar-2026`.
 
 El propietario aprobó la revisión manual funcional y visual de escritorio y autorizó el despliegue. El 31/12/2026 se cargaron los nueve originales. A las 22:34:43 UTC se comprobó que las huellas SHA-256 coincidían con los archivos de origen, que el prefijo contenía nueve objetos y que la lectura anónima de cada uno se rechazaba.
 
-Se reutilizó la validación local aprobada. Las imágenes se publicaron en GHCR desde la revisión `467d2b304a7110b87bfe9934985823ff67644003` y se aplicaron juntas con el manifiesto del desplegador `/opt/sistema-bbs/desplegar.sh` y migraciones desactivadas. El procedimiento informó los tres contenedores saludables y confirmó la disponibilidad de Aula, ERP e Identidad. No hubo workflow de publicación ni migraciones.
+Se reutilizó la validación local aprobada. Las imágenes se publicaron en GHCR con la revisión `467d2b304a7110b87bfe9934985823ff67644003` y se aplicaron juntas con el manifiesto del desplegador `/opt/sistema-bbs/desplegar.sh` y migraciones desactivadas. El procedimiento confirmó tres contenedores saludables y la disponibilidad de Aula, ERP e Identidad. No hubo workflow de publicación ni migraciones.
 
-| Componente | Digest desplegado |
+| Componente | Digest activo |
 |---|---|
 | ERP API | `sha256:07c74fb5c63e2946fcdca99ad56513c8459a8dd0f594292135ea9505470f5575` |
-| Aula API | `sha256:bf5b0d3b53753ea3fac78fed58ac66e86b040870444bec15db276f56e91eba15` |
+| Aula API | `sha256:fc7ee4f4d3e8f03a1f7d25ca2d94469424cbe02d8aac5f79bf534f3e741203a0` |
 | Aula Web | `sha256:2adbe8b6a06bcae2e67a0a0a9f356dcfcf3d6a4c7563ab55a84fcf6727b4462c` |
 
-La ruta web sirvió `/assets/index-BYYiEJVr.js` con la misma huella que la imagen publicada. Los metadatos, la apertura y la descarga devolvieron HTTP 401 sin sesión. La comprobación visual, la apertura y la descarga con una sesión estudiantil en producción quedan pendientes de disponer de esa sesión.
+La primera imagen de Aula API, `sha256:bf5b0d3b53753ea3fac78fed58ac66e86b040870444bec15db276f56e91eba15`, contenía `application.yaml` del ERP en su JAR y devolvía HTTP 500 en el inicio OAuth de Aula. Se restauraron las tres imágenes previas para recuperar el acceso. Se cotejaron la configuración y los recursos SQL de los JAR de ERP API y Aula API con sus archivos de origen. Se publicó el JAR verificado del piloto con la etiqueta `467d2b304a7110b87bfe9934985823ff67644003-aula-verificada`. Su huella coincide con la del JAR original del piloto. Se reutilizaron las imágenes de ERP API y Aula Web en el segundo corte.
+
+En el corte definitivo, el inicio OAuth de Aula y ERP devolvió HTTP 302. La ruta web sirvió `/assets/index-BYYiEJVr.js` con la misma huella que la imagen publicada. Los metadatos, la apertura y la descarga devolvieron HTTP 401 sin sesión. Los archivos se conservaron en SeaweedFS privado.
+
+La comprobación focalizada en Chrome de escritorio, con una sesión estudiantil autorizada de producción, mostró Plan Lector debajo de Mis documentos y una única tarjeta de la matrícula de 2026. **Ver PDF** abrió el original de tercero de Secundaria en el visor. **Descargar PDF** completó la descarga y su SHA-256 coincidió con el original.
 
 ## Organización actual
 

@@ -2,7 +2,7 @@
 
 ## Plan Lector 2027
 
-Implementación y comprobación local focalizada completadas, con aprobación manual del propietario. Producción activa en `467d2b3` para API ERP, API Aula y Aula Web. El ERP resuelve la asignación por matrícula de 2026. Se verificaron los nueve PDF privados, la salud de los servicios y el rechazo anónimo de la utilidad documental. [Integración, carga y comprobaciones](../../../aula/README.md#despliegue-de-plan-lector-2027).
+Implementación y comprobación local focalizada completadas, con aprobación manual del propietario. El ERP resuelve la asignación por matrícula de 2026. Los tres componentes están activos en producción en `467d2b3`, con el artefacto corregido de Aula API, nueve PDF privados y rechazo de consultas anónimas. Se verificaron tarjeta, apertura y descarga del PDF de tercero de Secundaria con una sesión estudiantil de producción. [Integración, carga y comprobaciones](../../../aula/README.md#despliegue-de-plan-lector-2027).
 
 | Verificación | Estado | Evidencia y pendiente |
 |---|---|---|
