@@ -48,6 +48,22 @@ ERP V30 permite archivar un certificado sin publicar mediante `POST /api/erp/v1/
 
 La comprobación focalizada en Chrome de escritorio utilizó una ficha sintética con nombre declarado y sin condición vigente. Verificó su reutilización, la condición Docente, el PDF, la confirmación de una discrepancia y la conservación de la contraseña. El propietario aprobó ambos recorridos en el ERP local. El 01/01/2027 se desplegaron ERP API, ERP Web e Identidad con `1b3950c` y ERP V30. Se cotejó el archivo web servido con GHCR y las API laborales rechazaron el acceso anónimo. [Evidencia del corte](../../../operacion/PRODUCCION.md#despliegue-de-personas-y-certificados-de-trabajo-v30).
 
+### Consulta automática del DNI en Certificados de trabajo
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | DNI primero, consulta a los ocho dígitos y emisión directa. Los nombres son editables después de una consulta válida sin ficha. |
+| Análisis funcional | Completada | Un DNI vigente identifica la ficha. Una ausencia válida permite alta y un error de comunicación, DNI histórico o conflicto detiene el flujo. |
+| Arquitectura | Completada | `CertificadosTrabajoController` expone `GET /api/erp/v1/documentos/certificados-trabajo/identidad?dni=…` con permisos de Documentos y `no-store`. Devuelve `personaId`, `nombres` y `apellidos` o una ausencia explícita. `CertificadosTrabajo` usa la misma búsqueda al emitir y bloquea la ficha y el documento al revalidarlos. No requiere migración. |
+| Implementación | Completada | `CertificadosTrabajo.tsx` limpia los campos al cambiar el DNI y cancela la consulta anterior. `POST /certificados-trabajo` vuelve a comprobar el DNI y la ficha que mostró el formulario. El servicio usa la información de Personas e incorpora a un docente nuevo únicamente durante la emisión. |
+| Verificación y pruebas | Completada en el piloto | Chrome de escritorio confirmó autocompletado y emisión con la misma ficha, alta directa por DNI nuevo, limpieza y edición según el estado del DNI y bloqueo ante HTTP 503. El propietario confirmó el resultado en su revisión manual. En producción se ejecutaron únicamente las comprobaciones técnicas del desplegador. |
+
+Cuando la ficha guarda un nombre declarado en un solo campo, se utiliza una separación previa de un certificado del mismo titular si coincide con todo el nombre. En los demás casos, se aplica para la presentación la convención de dos apellidos y se conservan sus partículas. Si los antecedentes presentan separaciones incompatibles o falta el nombre completo, corresponde revisar la ficha. La separación no modifica Personas.
+
+Se renovaron los accesos del piloto local `bbs-familiar-2026`, con un usuario activo por rol de Administrador, Dirección, Coordinación y Recursos Humanos. Se invalidaron los accesos anteriores preservando sus fichas, cuentas relacionadas y auditoría. El TXT se entregó fuera del repositorio con permisos privados de Windows.
+
+El 01/01/2027 a las 21:54 UTC, `/opt/sistema-bbs/desplegar.sh no` validó la revisión `3fea87cd904a9d62c23db6d0522656ebeb3d3f4c`. Se publicaron en GHCR únicamente las imágenes de ERP API (`sha256:a9e8e683486a779d907a595c4e8f4db7c437e5fb44eace3ab7fadaa9f6524aa8`) y ERP Web (`sha256:953d0a1eef17b6357b5fdcda506e0b4be24106aa1d6530297ca16c84f797321c`), reutilizando las capas compiladas del piloto. Ambos contenedores quedaron saludables. ERP conservó V30. El corte trasladó solamente imágenes y no requirió migraciones ni intervención sobre cuentas o datos.
+
 ## Plan Lector 2027
 
 Implementación y comprobación local focalizada completadas, con aprobación manual del propietario. El ERP resuelve la asignación por matrícula de 2026. Los tres componentes están activos en producción en `467d2b3`, con el artefacto corregido de Aula API, nueve PDF privados y rechazo de consultas anónimas. Se verificaron tarjeta, apertura y descarga del PDF de tercero de Secundaria con una sesión estudiantil de producción. [Integración, carga y comprobaciones](../../../aula/README.md#despliegue-de-plan-lector-2027).
