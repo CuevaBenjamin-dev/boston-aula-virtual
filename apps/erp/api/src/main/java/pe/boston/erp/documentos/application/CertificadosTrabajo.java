@@ -35,13 +35,8 @@ public class CertificadosTrabajo {
   public enum Genero { MASCULINO, FEMENINO }
   public record Entrada(UUID id,String nombres,String apellidos,String dni,Genero genero,String cargo,
                         YearMonth inicio,YearMonth fin,LocalDate emision,Firmante firmante,Boolean tieneCuenta,
-                        Confirmacion confirmacion) {}
-  public record Confirmacion(UUID id,String nombres,String apellidos) {}
-  public record Candidata(UUID id,String nombres,String apellidos,String documento,String motivo,boolean confirmable) {}
-  public static final class RevisarIdentidad extends RuntimeException {
-    public final List<Candidata> candidatas;
-    RevisarIdentidad(String mensaje,List<Candidata> candidatas) { super(mensaje); this.candidatas=candidatas; }
-  }
+                        UUID personaId) {}
+  public record Identidad(UUID personaId,String nombres,String apellidos) {}
   public record Fila(UUID id,String nombres,String apellidos,String dni,String cargo,LocalDate emision,
                      Firmante firmante,String publicadoEn) {}
   public record Documento(UUID id,String tipo,String titulo,LocalDate emision) {}
@@ -72,16 +67,13 @@ public class CertificadosTrabajo {
           AND genero=? AND cargo=? AND inicio=? AND fin=? AND emision=? AND firmante=? AND solicitar_cuenta=?
         """,FILA,e.id(),actor,e.dni(),e.genero().name(),e.cargo(),e.inicio().atDay(1),e.fin().atDay(1),
         e.emision(),e.firmante().name(),!e.tieneCuenta()).stream().findFirst()
-        .filter(f -> coincide(e,new Persona(null,f.nombres(),f.apellidos()))
-            || (e.confirmacion()!=null && Boolean.TRUE.equals(db.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM doc_certificado_trabajo c JOIN per_personas p ON p.id=c.persona_id
-                  WHERE c.id=? AND p.id=? AND p.nombres=? AND p.apellidos=?)
-                """,Boolean.class,f.id(),e.confirmacion().id(),e.confirmacion().nombres(),e.confirmacion().apellidos()))));
+        .filter(f -> coincide(e,f) || (e.personaId()!=null && Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM doc_certificado_trabajo WHERE id=? AND persona_id=?)
+            """,Boolean.class,f.id(),e.personaId()))));
     if (previo.isPresent()) return previo.get();
     if (Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM doc_certificado_trabajo WHERE id=?)",
         Boolean.class,e.id()))) throw new ResponseStatusException(HttpStatus.CONFLICT,"El identificador de emisión ya está en uso");
     bloquear("dni:"+e.dni());
-    bloquear("nombre:"+ImportacionTalleres.palabrasNombre(e.nombres()+" "+e.apellidos()));
     Persona persona=persona(e,actor);
     byte[] pdf=generar(e,persona);
     String clave=clave(e.id());
@@ -179,33 +171,43 @@ public class CertificadosTrabajo {
     return bytes;
   }
 
-  private Persona persona(Entrada e,String actor) {
-    var coincidencias=db.query("""
+  @Transactional(readOnly=true)
+  public Identidad consultarIdentidad(String dni) {
+    validarDni(dni);
+    Persona persona=buscarPorDni(dni,false);
+    if (persona==null) return new Identidad(null,null,null);
+    Persona oficial=nombreParaCertificado(persona);
+    return new Identidad(oficial.id(),oficial.nombres(),oficial.apellidos());
+  }
+
+  private Persona buscarPorDni(String dni,boolean bloquearFicha) {
+    var vigentes=db.query("""
       SELECT p.id,p.nombres,p.apellidos FROM per_documentos d JOIN per_personas p ON p.id=d.persona_id
       WHERE d.tipo_codigo='DNI' AND d.pais_emisor='PE' AND d.numero_normalizado=? AND d.periodo @> now()
-      FOR UPDATE OF p
-      """,PERSONA,e.dni());
-    if (coincidencias.size()>1) throw new RevisarIdentidad("Hay más de una ficha para el DNI. Revisa Personas.",
-        coincidencias.stream().map(p -> candidata(p,e.dni(),"DNI ambiguo",false)).toList());
-    Persona persona;
-    if (coincidencias.isEmpty()) {
-      var historicas=db.query("""
-          SELECT DISTINCT p.id,p.nombres,p.apellidos FROM per_personas p JOIN per_documentos d ON d.persona_id=p.id
-          WHERE d.tipo_codigo='DNI' AND d.pais_emisor='PE' AND d.numero_normalizado=?
-          """,PERSONA,e.dni());
-      if (!historicas.isEmpty()) throw new RevisarIdentidad("El DNI está en el historial. Regularízalo en Personas.",
-          historicas.stream().map(p -> candidata(p,e.dni(),"DNI sin vigencia",false)).toList());
-      var sugeridas=db.query("""
-          SELECT p.id,p.nombres,p.apellidos, (SELECT d.numero_normalizado FROM per_documentos d
-            WHERE d.persona_id=p.id AND d.principal AND d.periodo @> now() LIMIT 1) AS documento
-          FROM per_personas p ORDER BY p.id
-          """,(r,n)->candidata(PERSONA.mapRow(r,n),r.getString("documento"),"Nombre coincidente o similar",false))
-          .stream().filter(p -> nombreCompleto(e).equals(palabras(p.nombres()+" "+p.apellidos()))
-              || ImportacionTalleres.comparar(e.nombres()+" "+e.apellidos(),p.nombres(),p.apellidos()).puntuacion()>0)
-          .limit(8).toList();
-      if (!sugeridas.isEmpty()) throw new RevisarIdentidad(
-          "Hay fichas por nombre. Comprueba el DNI en Personas antes de emitir.",sugeridas);
-      if (e.confirmacion()!=null) throw new RevisarIdentidad("La ficha dejó de coincidir con el DNI. Revisa los datos.",List.of());
+      """+(bloquearFicha?" FOR UPDATE OF d,p":""),PERSONA,dni);
+    if (vigentes.size()>1) throw conflicto("Hay más de una ficha para el DNI. Revisa Personas.");
+    if (!vigentes.isEmpty()) return vigentes.getFirst();
+    if (Boolean.TRUE.equals(db.queryForObject("""
+      SELECT EXISTS (SELECT 1 FROM per_documentos WHERE tipo_codigo='DNI'
+        AND pais_emisor='PE' AND numero_normalizado=?)
+      """,Boolean.class,dni)))
+      throw conflicto("El DNI está en el historial. Regularízalo en Personas.");
+    return null;
+  }
+
+  private Persona persona(Entrada e,String actor) {
+    Persona persona=buscarPorDni(e.dni(),true);
+    if (e.personaId()!=null && (persona==null || !e.personaId().equals(persona.id())))
+      throw conflicto("La ficha vinculada al DNI cambió. Vuelve a consultar el DNI.");
+    if (persona==null) {
+      if (!nombreValido(e.nombres()) || !nombreValido(e.apellidos()))
+        throw new IllegalArgumentException("Completa los nombres y apellidos de la nueva persona.");
+      var nombre=palabras(e.nombres()+" "+e.apellidos());
+      bloquear("nombre:"+nombre);
+      boolean sugerida=db.query("SELECT id,nombres,apellidos FROM per_personas",PERSONA).stream()
+          .anyMatch(p -> nombre.equals(palabras(p.nombres()+" "+p.apellidos()))
+              || ImportacionTalleres.comparar(e.nombres()+" "+e.apellidos(),p.nombres(),p.apellidos()).puntuacion()>0);
+      if (sugerida) throw conflicto("Hay una ficha con nombre coincidente o similar. Comprueba el DNI en Personas.");
       persona=new Persona(UUID.randomUUID(),e.nombres().strip(),e.apellidos().strip());
       db.update("INSERT INTO per_personas(id,nombres,apellidos) VALUES (?,?,?)",persona.id(),persona.nombres(),persona.apellidos());
       db.update("""
@@ -213,14 +215,7 @@ public class CertificadosTrabajo {
         VALUES (?,?,'DNI','PE',?,?,true)
         """,UUID.randomUUID(),persona.id(),e.dni(),e.dni());
     } else {
-      persona=coincidencias.getFirst();
-      var confirmada=e.confirmacion();
-      boolean mismaFicha=confirmada!=null && persona.id().equals(confirmada.id())
-          && persona.nombres().equals(confirmada.nombres()) && persona.apellidos().equals(confirmada.apellidos());
-      if ((!coincide(e,persona) && !mismaFicha) || (confirmada!=null && !mismaFicha))
-        throw new RevisarIdentidad("Confirma la identidad de la ficha vinculada al DNI.",
-            List.of(candidata(persona,e.dni(),"DNI vigente",true)));
-      if (persona.apellidos().isBlank()) persona=separarNombreDeclarado(e,persona);
+      persona=nombreParaCertificado(persona);
     }
     if (db.update("""
         INSERT INTO per_condiciones(id,persona_id,tipo,origen_laboral)
@@ -233,28 +228,50 @@ public class CertificadosTrabajo {
     return persona;
   }
 
-  private static boolean coincide(Entrada e,Persona p) {
-    if (p.apellidos().isBlank()) return ImportacionTalleres.clave(p.nombres())
-        .equals(ImportacionTalleres.clave(e.nombres()+" "+e.apellidos()));
-    return palabras(p.nombres()).equals(palabras(e.nombres())) && palabras(p.apellidos()).equals(palabras(e.apellidos()));
+  private static final java.util.Set<String> PARTICULAS_APELLIDO=java.util.Set.of(
+      "de","del","la","las","los","y","da","das","do","dos","van","von");
+
+  private Persona nombreParaCertificado(Persona persona) {
+    if (!persona.apellidos().isBlank()) return persona;
+    var partes=persona.nombres().strip().split("(?U)\\s+");
+    if (partes.length<2) throw conflicto("La ficha no contiene nombres y apellidos completos. Revisa Personas.");
+    var anteriores=db.query("""
+      SELECT DISTINCT persona_id,nombres,apellidos FROM doc_certificado_trabajo
+      WHERE persona_id=? AND descartado_en IS NULL
+      """,PERSONA,persona.id()).stream()
+        .filter(p -> ImportacionTalleres.clave(p.nombres()+" "+p.apellidos())
+            .equals(ImportacionTalleres.clave(persona.nombres())))
+        .map(p -> p.nombres().strip().split("(?U)\\s+").length)
+        .filter(inicio -> inicio<partes.length).distinct()
+        .toList();
+    if (anteriores.size()>1) throw conflicto("La ficha contiene separaciones distintas del nombre. Revisa Personas.");
+    int inicio=partes.length-1;
+    if (!anteriores.isEmpty()) {
+      inicio=anteriores.getFirst();
+    } else {
+      while (inicio>1 && esParticula(partes[inicio-1])) inicio--;
+      if (inicio>1) {
+        inicio--;
+        while (inicio>1 && esParticula(partes[inicio-1])) inicio--;
+      }
+    }
+    return new Persona(persona.id(),
+        String.join(" ",java.util.Arrays.copyOfRange(partes,0,inicio)),
+        String.join(" ",java.util.Arrays.copyOfRange(partes,inicio,partes.length)));
   }
 
-  private static Persona separarNombreDeclarado(Entrada e,Persona p) {
-    var partes=p.nombres().strip().split("(?U)\\s+");
-    for (int i=1;i<partes.length;i++) {
-      String nombres=String.join(" ",java.util.Arrays.copyOfRange(partes,0,i));
-      String apellidos=String.join(" ",java.util.Arrays.copyOfRange(partes,i,partes.length));
-      if (ImportacionTalleres.varianteMinima(e.nombres(),nombres)
-          && ImportacionTalleres.varianteMinima(e.apellidos(),apellidos))
-        return new Persona(p.id(),nombres,apellidos);
-    }
-    throw new RevisarIdentidad("Introduce el nombre declarado de la ficha, separado en nombres y apellidos.",
-        List.of(candidata(p,e.dni(),"Nombre completo sin separación en Personas",false)));
+  private static boolean esParticula(String palabra) {
+    return PARTICULAS_APELLIDO.contains(ImportacionTalleres.clave(palabra));
   }
-  private static List<String> nombreCompleto(Entrada e) { return palabras(e.nombres()+" "+e.apellidos()); }
+
+  private static boolean coincide(Entrada e,Fila fila) {
+    return palabras(fila.nombres()).equals(palabras(e.nombres()))
+        && palabras(fila.apellidos()).equals(palabras(e.apellidos()));
+  }
+
   private static List<String> palabras(String texto) { return ImportacionTalleres.palabrasNombre(texto); }
-  private static Candidata candidata(Persona p,String documento,String motivo,boolean confirmable) {
-    return new Candidata(p.id(),p.nombres(),p.apellidos(),documento,motivo,confirmable);
+  private static ResponseStatusException conflicto(String mensaje) {
+    return new ResponseStatusException(HttpStatus.CONFLICT,mensaje);
   }
 
   private void bloquear(String valor) {
@@ -287,12 +304,15 @@ public class CertificadosTrabajo {
   }
 
   private static void validar(Entrada e) {
-    if (e==null || e.id()==null || !nombreValido(e.nombres()) || !nombreValido(e.apellidos())
-        || e.dni()==null || !e.dni().matches("[0-9]{8}") || e.genero()==null || e.cargo()==null || !CARGOS.contains(e.cargo())
+    if (e==null || e.id()==null || e.genero()==null || e.cargo()==null || !CARGOS.contains(e.cargo())
         || e.inicio()==null || e.fin()==null || e.fin().isBefore(e.inicio()) || e.emision()==null
         || e.inicio().getYear()<1900 || e.fin().getYear()>9998 || e.emision().getYear()<1900
         || e.emision().getYear()>9998 || e.firmante()==null || e.tieneCuenta()==null)
       throw new IllegalArgumentException("Completa los datos del certificado y revisa el periodo laboral");
+    validarDni(e.dni());
+  }
+  private static void validarDni(String dni) {
+    if (dni==null || !dni.matches("[0-9]{8}")) throw new IllegalArgumentException("El DNI debe tener ocho dígitos.");
   }
   private static boolean nombreValido(String texto) {
     return texto!=null && texto.length()<=200 && texto.codePoints().anyMatch(Character::isLetter)

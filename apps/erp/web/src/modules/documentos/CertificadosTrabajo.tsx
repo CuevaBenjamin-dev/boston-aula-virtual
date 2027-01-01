@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { erp, tokenCsrf } from '../../shared/api/erp'
+import { erp } from '../../shared/api/erp'
 import type { Sesion } from '../../shared/api/sesion'
 import { CredencialTemporal, type Credencial } from '../../shared/ui/CredencialTemporal'
 import { IconoInstitucional } from '../../shared/ui/IconoInstitucional'
@@ -9,8 +8,11 @@ type Fila = { id: string; nombres: string; apellidos: string; dni: string; cargo
   emision: string; firmante: string; publicadoEn: string | null }
 type Acceso = { estado: string; usuario: string | null; claveTemporal: string | null }
 type Emision = { certificado: Fila; acceso: Acceso }
-type Candidata = { id: string; nombres: string; apellidos: string; documento: string; motivo: string; confirmable: boolean }
-type Revision = { mensaje: string; candidatas: Candidata[] }
+type Identidad = { personaId: string; nombres: string; apellidos: string }
+type ConsultaDni =
+  | { estado: 'existente'; identidad: Identidad }
+  | { estado: 'nuevo' }
+  | { estado: 'error' | 'conflicto'; mensaje: string }
 const ruta = '/documentos/certificados-trabajo'
 const firmas: Record<string,string> = { YAELI: 'Yaelí Capellán Rodríguez', ELIAS: 'Elías Capellán Rodríguez' }
 const filtros = { anio: '', dni: '', nombres: '', apellidos: '', firmante: '' }
@@ -28,7 +30,7 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
   const [ocupado, setOcupado] = useState(false)
   const [idEmision, setIdEmision] = useState(() => crypto.randomUUID())
   const [confirmar, setConfirmar] = useState<Fila | null>(null)
-  const [revision, setRevision] = useState<Revision | null>(null)
+  const [respuestaDni, setRespuestaDni] = useState<{ dni: string; consulta: ConsultaDni } | null>(null)
   const [descarte, setDescarte] = useState<Fila | null>(null)
   const [textoDescarte, setTextoDescarte] = useState('')
   const [credencial, setCredencial] = useState<Credencial | null>(null)
@@ -54,6 +56,41 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
     return () => { vigente = false; window.clearTimeout(espera) }
   }, [sesion, busqueda, pagina, recarga])
 
+  const dni = formulario.dni
+  const consulta = respuestaDni?.dni === dni ? respuestaDni.consulta : null
+  const dniCompleto = /^[0-9]{8}$/.test(dni)
+  const manual = consulta?.estado === 'nuevo'
+  const identidad = consulta?.estado === 'existente' ? consulta.identidad : null
+  const puedeEmitir = dniCompleto && (manual || identidad !== null)
+
+  useEffect(() => {
+    if (!/^[0-9]{8}$/.test(dni)) return
+    const abortar = new AbortController()
+    function recibir(consulta: ConsultaDni) {
+      if (!abortar.signal.aborted) setRespuestaDni({ dni, consulta })
+    }
+    async function consultar() {
+      try {
+        const respuesta = await fetch('/api/erp/v1' + ruta + '/identidad?' + new URLSearchParams({ dni }),
+          { signal: abortar.signal, cache: 'no-store' })
+        if (respuesta.status === 409) {
+          const detalle = await respuesta.json()
+          recibir({ estado: 'conflicto', mensaje: detalle.mensaje })
+          return
+        }
+        if (!respuesta.ok) throw new Error('Consulta no disponible')
+        const ficha: Identidad | { personaId: null } = await respuesta.json()
+        recibir(ficha.personaId === null ? { estado: 'nuevo' } : { estado: 'existente', identidad: ficha })
+      } catch {
+        recibir({
+          estado: 'error', mensaje: 'No se pudo consultar el DNI. Vuelve a ingresarlo para reintentar.',
+        })
+      }
+    }
+    void consultar()
+    return () => abortar.abort()
+  }, [dni])
+
   function accesoResultado(acceso: Acceso, id: string) {
     if (acceso.estado === 'CREADA' && acceso.usuario && acceso.claveTemporal) {
       setCredencial({ usuario: acceso.usuario, claveTemporal: acceso.claveTemporal })
@@ -70,28 +107,18 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
     }
   }
 
-  async function emitir(candidata?: Candidata) {
+  async function emitir() {
+    if (!puedeEmitir || ocupado) return
     setOcupado(true); setError(''); setAviso(''); setCredencial(null); setReintento(null)
     try {
-      const respuesta = await fetch('/api/erp/v1' + ruta, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': tokenCsrf() },
-        body: JSON.stringify({ ...formulario, id: idEmision, tieneCuenta: formulario.tieneCuenta === 'si',
-          confirmacion: candidata && { id: candidata.id, nombres: candidata.nombres, apellidos: candidata.apellidos },
-        }),
+      const resultado = await erp<Emision>(ruta, sesion, 'POST', {
+        ...formulario, id: idEmision, tieneCuenta: formulario.tieneCuenta === 'si',
+        personaId: identidad?.personaId,
+        nombres: identidad?.nombres ?? formulario.nombres,
+        apellidos: identidad?.apellidos ?? formulario.apellidos,
       })
-      if (!respuesta.ok) {
-        const detalle = await respuesta.json().catch(() => null) as Partial<Revision> | null
-        if (respuesta.status === 409 && detalle?.candidatas?.length) {
-          setRevision({ mensaje: detalle.mensaje ?? 'Revisa la identidad de la persona.', candidatas: detalle.candidatas })
-          return
-        }
-        setRevision(null)
-        throw new Error(detalle?.mensaje ?? `No se pudo emitir el certificado (${respuesta.status}).`)
-      }
-      const resultado: Emision = await respuesta.json()
       accesoResultado(resultado.acceso, resultado.certificado.id)
-      setRevision(null)
+      setRespuestaDni(null)
       setIdEmision(crypto.randomUUID())
       setFormulario(datos); setPagina(0); setRecarga(n => n+1)
     } catch (e) {
@@ -130,7 +157,15 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
   }
 
   const campo = (clave: keyof typeof datos, valor: string) => {
-    setRevision(null)
+    if (clave === 'dni') {
+      const actualizado = valor.replace(/[^0-9]/g, '').slice(0, 8)
+      if (actualizado === dni) return
+      setRespuestaDni(null)
+      setError('')
+      setIdEmision(crypto.randomUUID())
+      setFormulario(actual => ({ ...actual, dni: actualizado, nombres: '', apellidos: '' }))
+      return
+    }
     setFormulario(actual => ({ ...actual, [clave]: valor }))
   }
   return <>
@@ -145,10 +180,11 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
       <form onSubmit={(evento: FormEvent<HTMLFormElement>) => { evento.preventDefault(); void emitir() }}>
         <fieldset className="trabajo-campos" disabled={ocupado}>
           <legend className="sr-only">Datos de emisión</legend>
-          {([['nombres','Nombres'],['apellidos','Apellidos'],['dni','DNI']] as const).map(([id, etiqueta]) =>
-            <label className="per-campo" key={id}>{etiqueta}<input required value={formulario[id]}
-              maxLength={id === 'dni' ? 8 : 200} pattern={id === 'dni' ? '[0-9]{8}' : undefined}
-              inputMode={id === 'dni' ? 'numeric' : undefined} onChange={e => campo(id,e.target.value)} /></label>)}
+          <label className="per-campo">DNI<input value={dni} required maxLength={8} pattern="[0-9]{8}" inputMode="numeric"
+            aria-describedby={dniCompleto ? 'trabajo-estado-dni' : undefined} onChange={e => campo('dni',e.target.value)} /></label>
+          {([['nombres','Nombres'],['apellidos','Apellidos']] as const).map(([id, etiqueta]) =>
+            <label className="per-campo" key={id}>{etiqueta}<input required={manual} readOnly={!manual}
+              value={identidad?.[id] ?? formulario[id]} maxLength={200} onChange={e => campo(id,e.target.value)} /></label>)}
           <label className="per-campo">Género<select required value={formulario.genero} onChange={e => campo('genero',e.target.value)}>
             <option value="">Seleccionar</option><option value="MASCULINO">Masculino</option><option value="FEMENINO">Femenino</option>
           </select></label>
@@ -167,21 +203,12 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
             <option value="si">Sí</option><option value="no">No</option>
           </select></label>
         </fieldset>
-        <button className="boton-principal" type="submit" disabled={ocupado || !!revision}>{ocupado ? 'Procesando…' : 'Emitir certificado'}</button>
+        {dniCompleto && <p id="trabajo-estado-dni" role={consulta?.estado === 'error' || consulta?.estado === 'conflicto' ? 'alert' : 'status'}>
+          {consulta === null ? 'Consultando DNI…' : manual ? 'DNI sin ficha. Ingresa los nombres y apellidos.'
+            : consulta.estado === 'existente' ? 'Ficha encontrada en Personas.' : 'mensaje' in consulta ? consulta.mensaje : ''}
+        </p>}
+        <button className="boton-principal" type="submit" disabled={ocupado || !puedeEmitir}>{ocupado ? 'Procesando…' : 'Emitir certificado'}</button>
       </form>
-      {revision && <div className="per-aviso" role="group" aria-label="Revisión de identidad">
-        <p>{revision.mensaje}</p>
-        {revision.candidatas.map(candidata => <div className="per-fila" key={candidata.id}>
-          <div><strong>{candidata.nombres} {candidata.apellidos}</strong>
-            <small>{[candidata.documento, candidata.motivo].filter(Boolean).join(' · ')}</small></div>
-          <div className="cert-acciones">
-            <Link to={'/personas/' + candidata.id}>Revisar en Personas</Link>
-            {candidata.confirmable && <button type="button" className="boton-principal" disabled={ocupado}
-              onClick={() => void emitir(candidata)}>Confirmar identidad y emitir</button>}
-          </div>
-        </div>)}
-        <button type="button" className="per-secundario" disabled={ocupado} onClick={() => setRevision(null)}>Cancelar revisión</button>
-      </div>}
     </section>
     <section className="per-panel">
       <div className="per-panel-cabecera"><h3>Certificados emitidos</h3></div>

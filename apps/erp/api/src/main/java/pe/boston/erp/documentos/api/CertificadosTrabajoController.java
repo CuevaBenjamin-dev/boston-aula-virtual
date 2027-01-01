@@ -18,12 +18,16 @@ import pe.boston.erp.plataforma.IntegracionInstitucional;
 class CertificadosTrabajoController {
   record Emision(CertificadosTrabajo.Fila certificado,IntegracionInstitucional.AccesoLaboral acceso) {}
   record Descarte(String confirmacion) {}
-  record Revision(String mensaje,List<CertificadosTrabajo.Candidata> candidatas) {}
   private final CertificadosTrabajo certificados;
   CertificadosTrabajoController(CertificadosTrabajo certificados) { this.certificados=certificados; }
 
   @GetMapping("/cargos")
   List<String> cargos() { return certificados.cargos(); }
+
+  @GetMapping("/identidad")
+  ResponseEntity<CertificadosTrabajo.Identidad> consultarIdentidad(@RequestParam String dni) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(certificados.consultarIdentidad(dni));
+  }
 
   @GetMapping
   ResponseEntity<List<CertificadosTrabajo.Fila>> listar(@RequestParam(required=false) Integer anio,
@@ -62,12 +66,6 @@ class CertificadosTrabajoController {
     if (!"DESCARTAR".equals(datos.confirmacion())) throw new IllegalArgumentException("Escribe DESCARTAR para confirmar");
     certificados.descartar(id,AccesoErp.actor(actor));
     return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
-  }
-
-  @ExceptionHandler(CertificadosTrabajo.RevisarIdentidad.class)
-  ResponseEntity<Revision> revisar(CertificadosTrabajo.RevisarIdentidad error) {
-    return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
-        .body(new Revision(error.getMessage(),error.candidatas));
   }
 
   @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
