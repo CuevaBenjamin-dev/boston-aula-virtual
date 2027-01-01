@@ -60,6 +60,10 @@ import org.springframework.stereotype.Component;
     return consultarDocumentoPropio(credencial,pdf ? ruta+"/pdf" : ruta,null);
   }
 
+  public byte[] laboralPropio(String credencial,UUID id) {
+    return consultarDocumentoPropio(credencial,"/api/erp/v1/integracion/documentos-propios/laborales",id);
+  }
+
   private byte[] consultarDocumentoPropio(String credencial,String ruta,UUID edicion) {
     if (edicion!=null) ruta+="/"+edicion;
     HttpRequest solicitud=HttpRequest.newBuilder(URI.create(erpUrl+ruta)).timeout(Duration.ofSeconds(12))

@@ -83,9 +83,13 @@ public class Seguridad {
   }
 
   @Bean UserDetailsService usuarios(JdbcTemplate jdbc) {
-    return nombre -> jdbc.query("SELECT usuario,clave_hash,tipo,activo,developer,bloqueo_administrativo FROM cuentas WHERE usuario=?",
+    return nombre -> jdbc.query("""
+      SELECT usuario,clave_hash,tipo,activo,developer,bloqueo_administrativo,
+        coalesce(bloqueado_hasta>now(),false) AND tipo='DOCENTE' AS espera_docente
+      FROM cuentas WHERE usuario=?
+      """,
       (rs, n) -> {
-        boolean habilitado = rs.getBoolean("activo") && !rs.getBoolean("bloqueo_administrativo");
+        boolean habilitado = rs.getBoolean("activo") && !rs.getBoolean("bloqueo_administrativo") && !rs.getBoolean("espera_docente");
         var roles = new java.util.ArrayList<SimpleGrantedAuthority>();
         roles.add(new SimpleGrantedAuthority("ROLE_" + rs.getString("tipo")));
         if (rs.getBoolean("developer")) roles.add(new SimpleGrantedAuthority("developer.acceder"));
@@ -136,14 +140,23 @@ public class Seguridad {
       .requestMatchers("/api/identidad/estado/**").hasAuthority("SCOPE_erp.read")
       .requestMatchers("/api/identidad/docentes").hasRole("DIRECCION")
       .requestMatchers("/api/identidad/directorio", "/api/identidad/mi-clave", "/clave-inicial").authenticated()
-      .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/identidad/documentos/estado").hasRole("ESTUDIANTE")
+      .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/identidad/documentos/estado").hasAnyRole("ESTUDIANTE","DOCENTE")
       .requestMatchers("/api/identidad/**").hasRole("ADMINISTRADOR")
       .anyRequest().authenticated())
       .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter)))
       .formLogin(f -> f.loginPage("/login").permitAll().failureHandler((request, response, error) -> {
         String usuario = request.getParameter("username");
         if (usuario != null && usuario.length() <= 120) {
-          jdbc.update("UPDATE cuentas SET intentos_fallidos=least(intentos_fallidos,999999)+1 WHERE usuario=?", usuario);
+          jdbc.update("""
+            UPDATE cuentas SET
+              intentos_fallidos=CASE WHEN tipo='DOCENTE' AND bloqueado_hasta<=now() THEN 1
+                ELSE least(intentos_fallidos,999998)+1 END,
+              bloqueado_hasta=CASE WHEN tipo<>'DOCENTE' THEN bloqueado_hasta
+                WHEN bloqueado_hasta>now() THEN bloqueado_hasta
+                WHEN bloqueado_hasta IS NOT NULL THEN NULL
+                WHEN intentos_fallidos>=4 THEN now()+interval '5 minutes' ELSE NULL END
+            WHERE usuario=?
+            """,usuario);
           jdbc.update("INSERT INTO auditoria_seguridad(id,accion,detalle) VALUES (?, 'LOGIN_FALLIDO', ?)", UUID.randomUUID(), usuario);
         }
         response.sendRedirect("/login?error");
@@ -278,7 +291,7 @@ public class Seguridad {
         context.getClaims().claim("sesion_version", rs.getInt("sesion_version"));
         if (org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())
             && "aula-bff".equals(context.getRegisteredClient().getClientId())
-            && "ESTUDIANTE".equals(rs.getString("tipo")) && rs.getString("referencia_erp") != null
+            && List.of("ESTUDIANTE","DOCENTE").contains(rs.getString("tipo")) && rs.getString("referencia_erp") != null
             && !rs.getBoolean("cambio_clave_obligatorio") && !rs.getBoolean("resguardo_siagie")
             && !encoder.matches(usuario,rs.getString("clave_hash"))) {
           // UserInfo reconstruye los claims desde el registro JDBC de la autorización.

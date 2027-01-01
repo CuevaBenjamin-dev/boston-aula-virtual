@@ -9,7 +9,7 @@ public final class AccesoErp {
   private AccesoErp() {}
 
   public static boolean gestionaErp(String rol) {
-    return "DIRECCION".equals(rol) || "COORDINACION".equals(rol);
+    return rol!=null && PermisosModulos.ROLES.contains(rol);
   }
 
   static OidcUser usuario(Authentication auth) {

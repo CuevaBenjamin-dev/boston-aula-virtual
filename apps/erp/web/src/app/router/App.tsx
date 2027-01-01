@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useOutletContext } from 'react-router-dom'
 import { ErpLayout, type ContextoErp } from '../layouts/ErpLayout'
 import { puedeGestionarSolicitudes, rutaSolicitudesAcceso, textoEsperaSuperada } from '../solicitudesAcceso'
 import { AdministracionCuentas } from './AdministracionCuentas'
+import { RolesPermisos } from './RolesPermisos'
 import { SolicitudesAcceso } from './SolicitudesAcceso'
-import { consultarSesion, cerrarSesion, type Sesion } from '../../shared/api/sesion'
+import { consultarSesion, cerrarSesion, permiteModulo, type Sesion } from '../../shared/api/sesion'
 import { modulos } from '../../shared/lib/modulos'
 import { EstadoPendiente } from '../../shared/ui/EstadoPendiente'
 import { PersonasModulo } from '../../modules/personas/PersonasModulo'
@@ -34,7 +35,7 @@ function Inicio({ sesion }: { sesion: Sesion }) {
         ['Docentes activos',resumen.docentesActivos],['Integraciones pendientes',resumen.integracionesPendientes]] as const)
         .map(([etiqueta,cifra])=><div className="erp-indicador" key={etiqueta}><span>{etiqueta}</span><strong>{cifra}</strong></div>)}</div>}
     <div className="cuadricula" aria-label="Módulos disponibles">
-      {modulos.map((modulo, indice) => <Link className="tarjeta-modulo" key={modulo.ruta}
+      {modulos.filter(modulo => permiteModulo(sesion, modulo.ruta)).map((modulo, indice) => <Link className="tarjeta-modulo" key={modulo.ruta}
         to={'/' + modulo.ruta}>
         <span className="numero">0{indice + 1} / MÓDULO</span>
         <strong>{modulo.nombre}</strong>
@@ -57,22 +58,27 @@ function Inicio({ sesion }: { sesion: Sesion }) {
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null)
   const [error, setError] = useState('')
-  useEffect(() => {
-    void consultarSesion().then(setSesion).catch(e => setError(String(e)))
+  const actualizarSesion = useCallback(() => {
+    void consultarSesion().then(nueva => {
+      setSesion(actual => actual && actual.autenticado === nueva.autenticado && actual.usuario === nueva.usuario
+        && actual.rol === nueva.rol && JSON.stringify(actual.modulos) === JSON.stringify(nueva.modulos) ? actual : nueva)
+      setError('')
+    }).catch(e => setError(String(e)))
   }, [])
+  useEffect(() => {
+    actualizarSesion()
+    const refrescar = () => { if (!document.hidden) actualizarSesion() }
+    const intervalo = window.setInterval(refrescar, 5000)
+    window.addEventListener('focus', refrescar)
+    return () => { window.clearInterval(intervalo); window.removeEventListener('focus', refrescar) }
+  }, [actualizarSesion])
   if (error) return <div className="acceso" role="alert"><div className="acceso-caja">
     <p className="etiqueta">ERP INSTITUCIONAL</p><h1>No se pudo abrir el ERP</h1>
     <p>{error}</p><button type="button" onClick={() => location.reload()}>Reintentar</button>
   </div></div>
   if (!sesion) return <div className="acceso"><p>Cargando Boston ERP…</p></div>
-  if (sesion.rol === 'ADMINISTRADOR') return <BrowserRouter><Routes>
-    <Route element={<ErpLayout sesion={sesion} soloCuentas />}>
-      <Route path="/administracion/cuentas" element={<AdministracionCuentas sesion={sesion} />} />
-      <Route path={rutaSolicitudesAcceso} element={<SolicitudesAcceso sesion={sesion} />} />
-      <Route path="*" element={<Navigate to="/administracion/cuentas" replace />} />
-    </Route>
-  </Routes></BrowserRouter>
-  if (!sesion.autenticado) return <div className="acceso"><div className="acceso-caja">
+  const admin = sesion.rol === 'ADMINISTRADOR'
+  if (!sesion.autenticado && !admin) return <div className="acceso"><div className="acceso-caja">
     <div className="bbs" aria-hidden="true"><b>B</b><b>B</b><b>S</b></div>
     <p className="etiqueta">BOSTON BILINGUAL SCHOOL</p>
     <h1>ERP institucional<span className="punto">.</span></h1>
@@ -80,19 +86,26 @@ export default function App() {
     {sesion.rol ? <button type="button" onClick={() => cerrarSesion(sesion.csrf)}>Salir de esta cuenta</button>
       : <a className="boton-principal" href="/oauth2/authorization/boston-erp">Iniciar sesión</a>}
   </div></div>
+  const permitidos = modulos.filter(modulo => permiteModulo(sesion, modulo.ruta))
+  const inicio = permiteModulo(sesion, 'inicio')
+  const destino = admin ? '/administracion/cuentas' : permitidos[0] ? '/' + permitidos[0].ruta
+    : puedeGestionarSolicitudes(sesion) ? rutaSolicitudesAcceso : '/sin-acceso'
   return <BrowserRouter><Routes>
     <Route element={<ErpLayout sesion={sesion} />}>
-      <Route index element={<Inicio sesion={sesion} />} />
-      <Route path="personas/*" element={<PersonasModulo sesion={sesion} />} />
-      <Route path="oferta/*" element={<OfertaModulo sesion={sesion} />} />
-      <Route path="matriculas/*" element={<MatriculasModulo sesion={sesion} />} />
-      <Route path="asignaciones/*" element={<AsignacionesModulo sesion={sesion} />} />
-      <Route path="asistencia/*" element={<AsistenciaModulo sesion={sesion} />} />
-      <Route path="documentos" element={<DocumentosModulo sesion={sesion} />} />
+      <Route index element={inicio ? <Inicio sesion={sesion} /> : <Navigate to={destino} replace />} />
+      {admin && <Route path="/administracion/cuentas" element={<AdministracionCuentas sesion={sesion} />} />}
+      {admin && <Route path="/administracion/roles" element={<RolesPermisos sesion={sesion} alGuardar={actualizarSesion} />} />}
+      {permiteModulo(sesion, 'personas') && <Route path="personas/*" element={<PersonasModulo sesion={sesion} />} />}
+      {permiteModulo(sesion, 'oferta') && <Route path="oferta/*" element={<OfertaModulo sesion={sesion} />} />}
+      {permiteModulo(sesion, 'matriculas') && <Route path="matriculas/*" element={<MatriculasModulo sesion={sesion} />} />}
+      {permiteModulo(sesion, 'asignaciones') && <Route path="asignaciones/*" element={<AsignacionesModulo sesion={sesion} />} />}
+      {permiteModulo(sesion, 'asistencia') && <Route path="asistencia/*" element={<AsistenciaModulo sesion={sesion} />} />}
+      {permiteModulo(sesion, 'documentos') && <Route path="documentos" element={<DocumentosModulo sesion={sesion} />} />}
       {puedeGestionarSolicitudes(sesion) && <Route path={rutaSolicitudesAcceso} element={<SolicitudesAcceso sesion={sesion} />} />}
-      {modulos.filter(modulo => !['personas','oferta','matriculas','asignaciones','asistencia','documentos'].includes(modulo.ruta)).map(modulo => <Route key={modulo.ruta} path={modulo.ruta}
+      {permitidos.filter(modulo => modulo.ruta === 'atencion').map(modulo => <Route key={modulo.ruta} path={modulo.ruta}
         element={<EstadoPendiente modulo={modulo} />} />)}
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="/sin-acceso" element={<p className="pagina" role="status">Tu rol no tiene módulos habilitados.</p>} />
+      <Route path="*" element={<p className="pagina" role="alert">Esta ruta no está disponible para tu rol.</p>} />
     </Route>
   </Routes></BrowserRouter>
 }

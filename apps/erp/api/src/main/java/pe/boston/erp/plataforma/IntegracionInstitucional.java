@@ -75,7 +75,7 @@ public class IntegracionInstitucional {
 
   /** Reconciliación por huella: la misma foto no crea solicitudes nuevas. */
   public void reconciliar() throws Exception {
-    List<UUID> docentes=db.query("SELECT DISTINCT persona_id FROM per_condiciones WHERE tipo='DOCENTE'",
+    List<UUID> docentes=db.query("SELECT DISTINCT persona_id FROM per_condiciones WHERE tipo='DOCENTE' AND NOT origen_laboral",
       (r,n)->r.getObject(1,UUID.class));
     for(UUID id:docentes) {
       solicitar("IDENTIDAD","PERSONA",id,"DOCENTE",huellaCuenta(id,"DOCENTE"));
@@ -130,7 +130,7 @@ public class IntegracionInstitucional {
           if (persona==null) throw new IllegalStateException("Matrícula sin persona confirmada");
           if ("MATRICULA".equals(s.entidadTipo())) { enviarCuenta(s,persona,"ESTUDIANTE"); confirmaciones++; }
           else {
-            long docente=db.queryForObject("SELECT count(*) FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE'",Long.class,persona);
+            long docente=db.queryForObject("SELECT count(*) FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE' AND NOT origen_laboral",Long.class,persona);
             long alumno=db.queryForObject("SELECT count(*) FROM mat_matriculas WHERE persona_id=? AND estado<>'BORRADOR' AND NOT origen_siagie_2026",Long.class,persona);
             if (docente>0) { enviarCuenta(s,persona,"DOCENTE"); confirmaciones++; }
             if (alumno>0) { enviarCuenta(s,persona,"ESTUDIANTE"); confirmaciones++; }
@@ -282,6 +282,32 @@ public class IntegracionInstitucional {
       """,(r,n)->new Docente(r.getObject(1,UUID.class),r.getString(2)),seccion,asignatura);
     return new Curso(2,cursoId(seccion,asignatura),seccion,asignatura,(int)d[0],(String)d[1],
       (int)d[2],(String)d[3],(String)d[5],(String)d[4],alumnos,finalizados,docentes);
+  }
+
+  public record AccesoLaboral(String estado,String usuario,String claveTemporal) {
+    @Override public String toString() { return "AccesoLaboral[estado="+estado+"]"; }
+  }
+
+  public AccesoLaboral cuentaLaboral(UUID persona,String dni,String nombres,String apellidos,boolean crear) {
+    try {
+      var solicitud=HttpRequest.newBuilder(URI.create(identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/DOCENTE/laboral"))
+          .timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+token()).header("Content-Type","application/json")
+          .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of(
+              "dni",dni,"nombres",nombres,"apellidos",apellidos,"crear",crear)))).build();
+      var respuesta=http.send(solicitud,HttpResponse.BodyHandlers.ofString());
+      if (respuesta.statusCode()==200) {
+        var datos=json.readTree(respuesta.body());
+        return new AccesoLaboral(datos.path("estado").asText(),datos.path("usuario").asText(null),
+            datos.path("claveTemporal").asText(null));
+      }
+      if (respuesta.statusCode()==409) return new AccesoLaboral("CONFLICTO",null,null);
+      if (respuesta.statusCode()==422) return new AccesoLaboral("IDENTIDAD_INVALIDA",null,null);
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+    } catch (Exception error) {
+      // La emisión persiste sin exponer la respuesta ni credenciales remotas.
+    }
+    return new AccesoLaboral("PENDIENTE",null,null);
   }
 
   private synchronized String token() throws Exception {

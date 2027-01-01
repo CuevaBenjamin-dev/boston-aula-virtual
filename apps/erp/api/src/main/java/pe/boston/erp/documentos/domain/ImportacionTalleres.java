@@ -35,6 +35,17 @@ public final class ImportacionTalleres {
     return tokens(texto).stream().sorted().toList();
   }
 
+  public static boolean varianteMinima(String declarado,String oficial) {
+    var entrada=new ArrayList<>(tokens(declarado));
+    var registro=new ArrayList<>(tokens(oficial));
+    if (entrada.size()!=registro.size() || entrada.isEmpty()) return false;
+    entrada.removeIf(registro::remove);
+    if (entrada.isEmpty()) return true;
+    if (entrada.size()!=1) return false;
+    String a=entrada.getFirst(), b=registro.getFirst();
+    return Math.min(a.length(),b.length())>=4 && distancia(a,b)==1;
+  }
+
   public record Afinidad(int puntuacion,List<String> evidencias) {}
   private record Palabra(String texto,boolean apellido) {}
   private record Par(int entrada,int oficial,int peso,int ediciones) {}

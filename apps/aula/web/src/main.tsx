@@ -18,6 +18,7 @@ import { menuVisible, rutasAplicacion, tituloRuta } from "./app/navegacion";
 import { PageHeadingContext, type HeadingMeta } from "./PageHeading";
 import DocumentosEstudiante from "./pages/DocumentosEstudiante";
 import PlanLectorEstudiante from "./pages/PlanLectorEstudiante";
+import { DocumentosLaborales, InicioDocente } from "./pages/DocumentosLaborales";
 import { PortadaAcceso } from "./AccesoVisual";
 import "./style.scss";
 
@@ -168,24 +169,26 @@ function Shell() {
     },
   });
   const estudiante = perfil?.tipo === "ESTUDIANTE";
+  const docente = perfil?.tipo === "DOCENTE";
+  const accesoDocumental = estudiante || docente;
   const { data: modulos } = useQuery<{ clasesYGrabaciones: boolean }>({
     queryKey: ["modulos"],
     queryFn: async () => {
       const r = await fetch("/api/aula/modulos");
       return r.json();
     },
-    enabled: !!perfil && !estudiante,
+    enabled: !!perfil && !accesoDocumental,
   });
   const { data: avisos = [] } = useQuery<NotificacionClase[]>({
     queryKey: ["notificaciones"],
     queryFn: () => api("/notificaciones"),
-    enabled: !!perfil && !estudiante,
+    enabled: !!perfil && !accesoDocumental,
     refetchInterval: 30000,
   });
   const { data: mensajes = [] } = useQuery<Array<{ leida_en: string | null }>>({
     queryKey: ["mensajes", "recibidos"],
     queryFn: () => api("/mensajes?carpeta=recibidos"),
-    enabled: !!perfil && !estudiante,
+    enabled: !!perfil && !accesoDocumental,
     refetchInterval: 30000,
   });
   const { data: cuenta } = useQuery<{
@@ -254,7 +257,7 @@ function Shell() {
     (location.pathname === "/clases" ||
       location.pathname.startsWith("/clases/"));
   const contenidoEditorial =
-    estudiante ||
+    accesoDocumental ||
     inicio ||
     enCursos ||
     enClases ||
@@ -359,7 +362,7 @@ function Shell() {
                   Modo Developer
                 </label>
               )}
-              {!estudiante && (
+              {!accesoDocumental && (
                 <>
                   <Link
                     className="header-icon-link"
@@ -438,12 +441,12 @@ function Shell() {
               }
             >
               <Routes>
-                {estudiante ? (
+                {accesoDocumental ? (
                   <>
                     <Route
                       index
                       element={
-                        <Inicio
+                        docente ? <InicioDocente /> : <Inicio
                           perfil={perfil}
                           clasesHabilitadas={false}
                           accesoAcademico={false}
@@ -453,13 +456,14 @@ function Shell() {
                     <Route
                       path="/documentos"
                       element={
-                        <DocumentosEstudiante usuario={perfil.usuario} />
+                        docente ? <DocumentosLaborales usuario={perfil.usuario} />
+                          : <DocumentosEstudiante usuario={perfil.usuario} />
                       }
                     />
-                    <Route
+                    {estudiante && <Route
                       path="/plan-lector"
                       element={<PlanLectorEstudiante usuario={perfil.usuario} />}
-                    />
+                    />}
                     <Route
                       path="/cuenta"
                       element={<Operacion perfil={perfil} pagina="cuenta" />}

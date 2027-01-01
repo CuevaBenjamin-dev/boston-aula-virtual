@@ -16,9 +16,12 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
   const [elegida, setElegida] = useState<Cuenta | null>(null)
   const [accion, setAccion] = useState<'estado' | 'habilitar' | 'restablecer'>('estado')
   const [credencial, setCredencial] = useState<Credencial | null>(null)
+  const [reseteoDocente, setReseteoDocente] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
   const [aviso, setAviso] = useState('')
+  const [altaRrhh, setAltaRrhh] = useState(false)
+  const [claveRrhh, setClaveRrhh] = useState('')
 
   useEffect(() => {
     let vigente = true
@@ -38,6 +41,7 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
       const cuenta = ruta + '/' + elegida.id
       if (accion === 'restablecer') {
         setCredencial(await erp<Credencial>(cuenta + '/clave-temporal', sesion, 'POST'))
+        setReseteoDocente(elegida.tipo === 'DOCENTE')
         setAviso('Contraseña restablecida.')
       } else if (accion === 'habilitar') {
         await erp(cuenta + '/habilitar', sesion, 'POST')
@@ -62,10 +66,33 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
     setElegida(cuenta)
   }
 
+  async function crearRrhh() {
+    setGuardando(true); setError(''); setAviso('')
+    try {
+      await erp(ruta + '/recursos-humanos', sesion, 'POST', { claveInicial: claveRrhh })
+      setAltaRrhh(false)
+      setAviso('Cuenta rrhhboston creada.')
+      setRecarga(valor => valor + 1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo crear la cuenta.')
+    } finally { setClaveRrhh(''); setGuardando(false) }
+  }
+
   return <div className="pagina">
     <section className="per-panel">
       <div className="per-panel-cabecera"><h3>Cuentas de Boston Identidad</h3></div>
       <div>
+        {!altaRrhh && <button type="button" className="per-secundario" onClick={() => setAltaRrhh(true)}>Crear cuenta de Recursos Humanos</button>}
+        {altaRrhh && <form className="per-acciones" onSubmit={e => { e.preventDefault(); void crearRrhh() }}>
+          <label className="per-campo">Contraseña inicial de rrhhboston
+            <input type="password" autoComplete="new-password" required minLength={12} maxLength={128}
+              value={claveRrhh} onChange={e => setClaveRrhh(e.target.value)} />
+          </label>
+          <button className="boton-principal" disabled={guardando}>Crear cuenta</button>
+          <button className="per-secundario" type="button" disabled={guardando} onClick={() => {
+            setAltaRrhh(false); setClaveRrhh('')
+          }}>Cancelar</button>
+        </form>}
         <form className="per-acciones" onSubmit={e => {
           e.preventDefault()
           setError('')
@@ -78,7 +105,8 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
           <button className="boton-principal">Buscar</button>
         </form>
         {aviso && <p role="status">{aviso}</p>}
-        {credencial && <CredencialTemporal datos={credencial} cerrar={() => setCredencial(null)} />}
+        {credencial && <CredencialTemporal datos={credencial} cerrar={() => setCredencial(null)}
+          cambioObligatorio={!reseteoDocente} copiar={reseteoDocente} />}
         {error && <p role="alert" className="per-aviso">{error}</p>}
         {elegida && <div className="per-aviso" role="group" aria-label="Confirmar cambio de estado">
           <p>¿{accion === 'restablecer' ? 'Restablecer la contraseña de' : accion === 'habilitar' ? 'Habilitar' :
@@ -97,6 +125,7 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
             {cuenta.tipo === 'ESTUDIANTE' && (cuenta.resguardo_siagie
               ? <button disabled={!!elegida} onClick={() => elegir(cuenta, 'habilitar')}>Habilitar</button>
               : <button disabled={!!elegida} onClick={() => elegir(cuenta, 'restablecer')}>Restablecer contraseña</button>)}
+            {cuenta.tipo === 'DOCENTE' && <button disabled={!!elegida} onClick={() => elegir(cuenta, 'restablecer')}>Restablecer contraseña</button>}
           </div>}
         </div>)}</div>}
         {listado && (pagina > 0 || listado.haySiguiente) && <div className="per-paginacion">

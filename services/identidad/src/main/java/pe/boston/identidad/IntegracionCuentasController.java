@@ -132,6 +132,53 @@ public class IntegracionCuentasController {
         (r,n) -> r.getObject(1,UUID.class),personaId,tipo).stream().findFirst().orElse(null);
   }
 
+  public record CuentaLaboral(String dni,String nombres,String apellidos,boolean crear) {}
+
+  @PutMapping("/{personaId}/DOCENTE/laboral")
+  @Transactional
+  public org.springframework.http.ResponseEntity<Resultado> laboral(@PathVariable UUID personaId,
+      @RequestBody CuentaLaboral datos) {
+    String dni=datos.dni();
+    if (dni==null || !dni.matches("[0-9]{8}"))
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"DNI docente inválido");
+    Resultado resultado=cuentaLaboral(personaId,datos);
+    return org.springframework.http.ResponseEntity.ok()
+        .cacheControl(org.springframework.http.CacheControl.noStore()).body(resultado);
+  }
+
+  private Resultado cuentaLaboral(UUID persona,CuentaLaboral datos) {
+    String dni=datos.dni();
+    UUID existente=cuentaExistente(persona,"DOCENTE");
+    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    if (Boolean.TRUE.equals(jdbc.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM cuentas WHERE usuario=? AND (referencia_erp IS DISTINCT FROM ? OR tipo<>'DOCENTE'))
+        """,Boolean.class,dni,persona)))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"El DNI ya identifica otra cuenta");
+    if (!datos.crear()) return new Resultado(null,"SIN_CUENTA");
+    String clave=primeraPalabra(datos.nombres())+primeraPalabra(datos.apellidos())+dni.substring(0,2);
+    UUID id=UUID.randomUUID();
+    if (jdbc.update("""
+        INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio,origen_laboral)
+        VALUES (?,?,?,'DOCENTE',?,true,false,true) ON CONFLICT DO NOTHING
+        """,id,dni,claves.encode(clave),persona)==1) {
+      temporales.auditar(id,"CUENTA_DOCENTE_LABORAL_CREADA","erp-integracion");
+      return new Resultado(id,"CREADA",dni,clave);
+    }
+    existente=cuentaExistente(persona,"DOCENTE");
+    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    throw new ResponseStatusException(HttpStatus.CONFLICT,"El DNI ya identifica otra cuenta");
+  }
+
+  private static String primeraPalabra(String valor) {
+    if (valor!=null && valor.length()<=200) {
+      String parte=valor.strip().split("(?U)\\s+",2)[0];
+      String resultado=java.text.Normalizer.normalize(parte,java.text.Normalizer.Form.NFD)
+          .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]","");
+      if (!resultado.isEmpty()) return resultado;
+    }
+    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"El nombre oficial requiere revisión");
+  }
+
   @PutMapping("/{personaId}/{tipo}")
   @Transactional
   public Resultado proyectar(@PathVariable UUID personaId, @PathVariable String tipo, @RequestBody Cuenta entrada) {
@@ -139,7 +186,7 @@ public class IntegracionCuentasController {
         || !List.of("DOCENTE","ESTUDIANTE").contains(tipo))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Cuenta institucional inválida");
     if ("ESTUDIANTE".equals(tipo)) return estudianteOrdinario(personaId,entrada);
-    var existentes=jdbc.query("SELECT id,usuario,activo,clave_hash,cambio_clave_obligatorio,resguardo_siagie FROM cuentas WHERE referencia_erp=? AND tipo=? FOR UPDATE",
+    var existentes=jdbc.query("SELECT id,usuario,activo,clave_hash,cambio_clave_obligatorio,(resguardo_siagie OR origen_laboral) FROM cuentas WHERE referencia_erp=? AND tipo=? FOR UPDATE",
       (rs,n)->new Actual(rs.getObject(1,UUID.class),rs.getString(2),rs.getBoolean(3),rs.getString(4),rs.getBoolean(5),rs.getBoolean(6)),personaId,tipo);
     if (!existentes.isEmpty() && existentes.getFirst().resguardada())
       return new Resultado(existentes.getFirst().id(),"REUTILIZADA");

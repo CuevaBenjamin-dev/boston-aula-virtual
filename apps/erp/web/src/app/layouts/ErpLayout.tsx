@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { IconoInstitucional } from '../../shared/ui/IconoInstitucional'
 import { modulos } from '../../shared/lib/modulos'
-import { cerrarSesion, gestionaErp, type Sesion } from '../../shared/api/sesion'
+import { cerrarSesion, permiteModulo, type Sesion } from '../../shared/api/sesion'
 import { erp } from '../../shared/api/erp'
 import { puedeGestionarSolicitudes, rutaSolicitudesAcceso, solicitudesAccesoActualizadas, textoEsperaSuperada,
   type ConteoSolicitudes } from '../solicitudesAcceso'
@@ -57,7 +57,7 @@ function useConteoJustificaciones(sesion: Sesion) {
   useEffect(() => {
     setConteo(null)
     setError(false)
-    if (!gestionaErp(sesion)) return
+    if (!permiteModulo(sesion, 'asistencia')) return
     let vigente = true
     let secuencia = 0
     const consultar = async () => {
@@ -90,6 +90,9 @@ function useConteoJustificaciones(sesion: Sesion) {
 export function ErpLayout({ sesion, soloCuentas = false }: { sesion: Sesion; soloCuentas?: boolean }) {
   const { pathname } = useLocation()
   const enSolicitudes = pathname === rutaSolicitudesAcceso
+  const admin = sesion.rol === 'ADMINISTRADOR'
+  const administracion = pathname === '/administracion/cuentas' ? 'Administración de cuentas'
+    : pathname === '/administracion/roles' ? 'Roles y permisos' : null
   const { conteo: solicitudesAcceso, error: errorSolicitudesAcceso } = useConteoSolicitudes(sesion)
   const detalleSolicitudes = [
     solicitudesAcceso && `${solicitudesAcceso.total} pendientes`,
@@ -98,7 +101,7 @@ export function ErpLayout({ sesion, soloCuentas = false }: { sesion: Sesion; sol
   ].filter(Boolean).join(' · ')
   const { conteo, error: errorConteo } = useConteoJustificaciones(sesion)
   const total = conteo?.reduce((suma, fila) => suma + fila.cantidad, 0) ?? 0
-  const mostrarConteo = gestionaErp(sesion) && (total > 0 || errorConteo)
+  const mostrarConteo = permiteModulo(sesion, 'asistencia') && (total > 0 || errorConteo)
   const detalleConteo = errorConteo
     ? 'No se pudo actualizar el conteo de justificaciones' + (conteo ? ' (último dato conocido)' : '')
     : `${total} justificaciones pendientes · ${conteo?.map(fila => `${fila.anio}: ${fila.cantidad}`).join(' · ') ?? ''}`
@@ -112,9 +115,10 @@ export function ErpLayout({ sesion, soloCuentas = false }: { sesion: Sesion; sol
         <small>ERP INSTITUCIONAL</small>
       </NavLink>
       <nav aria-label="Módulos del ERP">
-        {soloCuentas ? <NavLink to="/administracion/cuentas" className="navegacion">Administración de cuentas</NavLink>
-          : <NavLink to="/" end className={({ isActive }) => isActive ? 'navegacion activa' : 'navegacion'}><IconoInstitucional nombre="inicio"/><span>Inicio</span></NavLink>}
-        {!soloCuentas && modulos.map(modulo => <NavLink key={modulo.ruta} to={'/' + modulo.ruta}
+        {admin && <NavLink to="/administracion/cuentas" className={({ isActive }) => isActive ? 'navegacion activa' : 'navegacion'}>Administración de cuentas</NavLink>}
+        {admin && <NavLink to="/administracion/roles" className={({ isActive }) => isActive ? 'navegacion activa' : 'navegacion'}>Roles y permisos</NavLink>}
+        {!soloCuentas && permiteModulo(sesion, 'inicio') && <NavLink to="/" end className={({ isActive }) => isActive ? 'navegacion activa' : 'navegacion'}><IconoInstitucional nombre="inicio"/><span>Inicio</span></NavLink>}
+        {!soloCuentas && modulos.filter(modulo => permiteModulo(sesion, modulo.ruta)).map(modulo => <NavLink key={modulo.ruta} to={'/' + modulo.ruta}
           className={({ isActive }) => (isActive ? 'navegacion activa' : 'navegacion') + (modulo.ruta === 'asistencia' && mostrarConteo ? ' navegacion-con-conteo' : '')}>
           <IconoInstitucional nombre={modulo.ruta}/><span>{modulo.nombre}</span>
           {modulo.ruta === 'asistencia' && mostrarConteo && <span className="erp-asistencia-conteo"
@@ -135,8 +139,9 @@ export function ErpLayout({ sesion, soloCuentas = false }: { sesion: Sesion; sol
     <div className="cuerpo">
       <header className="barra-superior">
         <div className="ruta">Boston Bilingual School <span>/ ERP</span></div>
-        <h1>{enSolicitudes ? 'Solicitudes de acceso' : soloCuentas ? 'Administración de cuentas' : actual?.nombre ?? 'ERP institucional'}<span className="punto">.</span></h1>
-        <span className="fase">{soloCuentas ? 'ADMINISTRACIÓN' : sesion.rol === 'DIRECCION' ? 'DIRECCIÓN' : 'COORDINACIÓN'} · {new Date().getFullYear()}</span>
+        <h1>{enSolicitudes ? 'Solicitudes de acceso' : administracion ?? actual?.nombre ?? 'ERP institucional'}<span className="punto">.</span></h1>
+        <span className="fase">{admin ? 'ADMINISTRACIÓN' : sesion.rol === 'DIRECCION' ? 'DIRECCIÓN'
+          : sesion.rol === 'RECURSOS_HUMANOS' ? 'RECURSOS HUMANOS' : 'COORDINACIÓN'} · {new Date().getFullYear()}</span>
       </header>
       <main id="contenido"><Outlet context={{ justificacionesPendientes: total, solicitudesAcceso, errorSolicitudesAcceso } satisfies ContextoErp} /></main>
     </div>

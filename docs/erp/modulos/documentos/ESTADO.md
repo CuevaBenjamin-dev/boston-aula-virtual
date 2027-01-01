@@ -1,5 +1,26 @@
 # Estado · Documentos
 
+## Certificados de trabajo y permisos
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos y análisis | Completada | Emisión y publicación separadas, identificación mediante DNI, acceso del titular y permisos por módulo. |
+| Arquitectura | Completada | ERP V27–V29, Identidad V12. Los tres servicios conservan sus bases independientes. |
+| Implementación | Completada | Certificados de trabajo en Documentos, Roles y permisos en Administración y Mis documentos del docente. |
+| Verificación local | Completada | Flujo integral en Chrome de escritorio con datos sintéticos. |
+
+`CertificadosTrabajo.emitir` concilia el DNI y el nombre antes de crear o reutilizar la ficha. Incorpora la condición docente y guarda una sola versión del PDF, con huella y autor de emisión. V29 adapta el validador de Personas para admitir la ausencia de teléfono en la condición docente de origen laboral. `publicar` verifica la integridad y habilita el acceso a esa misma copia. La cuenta se verifica en Identidad después de confirmar la ficha y el certificado. Si Identidad no responde, se puede repetir la comprobación sin emitir otro PDF.
+
+ERP expone `/api/erp/v1/documentos/certificados-trabajo` para emisión, filtros combinados, PDF y publicación. `DocumentosPropiosController` entrega únicamente documentos publicados al titular docente y valida su cuenta en Identidad. Aula sirve la bandeja y el PDF en `/api/aula/documentos/laborales`, con sesión y sin caché.
+
+El modelo saneado está en `apps/erp/api/src/main/resources/documentos/trabajo/base.pdf`. Conserva las capas gráficas, dimensiones y texto fijo. `CertificadoTrabajoPdf` compone los campos variables con las fuentes originales. Las dos imágenes de Dirección y las fuentes permanecen en el bucket privado `bbs-documentos-trabajo-privado`, con claves `recursos/YAELI.png`, `recursos/ELIAS.png`, `recursos/timesbd.ttf`, `recursos/arial.ttf`, `recursos/arialbd.ttf` y `recursos/ariali.ttf`. Las copias emitidas se alojan bajo `emitidos/`. Antes de un futuro despliegue, cargar y verificar los seis recursos autorizados.
+
+`PermisosModulos` aplica la matriz persistida a las API. El ERP Web consulta los permisos de las sesiones visibles cada cinco segundos. La administración de cuentas y de roles está reservada a Administrador y sus rutas son independientes de la matriz. Los permisos operativos existentes de Dirección y Coordinación se precargan. Recursos Humanos comienza con los nueve módulos solicitados. La contraseña de `rrhhboston` se introduce en Administración de cuentas, en el formulario de alta de Recursos Humanos.
+
+Identidad conserva las cuentas existentes y entrega credenciales únicamente cuando crea una cuenta docente. La contraseña inicial solicitada se deriva de datos identificativos, se almacena con el codificador existente y admite cambio voluntario. La espera por cinco intentos fallidos se aplica a docentes durante cinco minutos. Antes de autorizar el uso real, conviene confirmar el riesgo de la fórmula inicial por su previsibilidad. El piloto usa datos sintéticos.
+
+El piloto aplicó ERP V27–V29 e Identidad V12. Compilaron ERP API, ERP Web, Identidad, Aula API y Aula Web. La comprobación integral verificó emisión y alta docente, dos firmantes y periodos de uno y dos años, filtros combinados, reutilización del nombre oficial pese a una diferencia ortográfica, una sola ficha y una sola cuenta con la misma huella de contraseña tras la segunda emisión, publicación y descarga byte a byte, rechazo anónimo y a otro docente, y revocación y restitución del módulo Documentos en una sesión de Recursos Humanos ya abierta. La creación de `rrhhboston` queda pendiente del valor privado del propietario.
+
 ## Plan Lector 2027
 
 Implementación y comprobación local focalizada completadas, con aprobación manual del propietario. El ERP resuelve la asignación por matrícula de 2026. Los tres componentes están activos en producción en `467d2b3`, con el artefacto corregido de Aula API, nueve PDF privados y rechazo de consultas anónimas. Se verificaron tarjeta, apertura y descarga del PDF de tercero de Secundaria con una sesión estudiantil de producción. [Integración, carga y comprobaciones](../../../aula/README.md#despliegue-de-plan-lector-2027).

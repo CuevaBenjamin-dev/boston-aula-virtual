@@ -1,11 +1,11 @@
-import { gestionaErp, type Sesion } from '../shared/api/sesion'
+import { permiteModulo, type Sesion } from '../shared/api/sesion'
 
 export const rutaSolicitudesAcceso = '/administracion/solicitudes-acceso'
 export const solicitudesAccesoActualizadas = 'bbs:solicitudes-acceso-actualizadas'
 export type ConteoSolicitudes = { total: number; vencidas: number }
 
 export function puedeGestionarSolicitudes(sesion: Sesion) {
-  return gestionaErp(sesion) || sesion.rol === 'ADMINISTRADOR'
+  return permiteModulo(sesion, 'solicitudes')
 }
 
 export function textoEsperaSuperada(vencidas: number) {

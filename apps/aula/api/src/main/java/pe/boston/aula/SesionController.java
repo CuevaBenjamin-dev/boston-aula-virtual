@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.*;
   private final UsuarioActual usuario;
   public SesionController(UsuarioActual usuario) { this.usuario=usuario; }
   @GetMapping("/sesion") public Map<String,Object> sesion(Authentication auth, CsrfToken csrf) {
+    if ("RECURSOS_HUMANOS".equals(usuario.tipo(auth)))
+      throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN);
     var perfil=new java.util.HashMap<>(usuario.perfil(auth));
     perfil.put("csrfToken",csrf.getToken());
     return perfil;

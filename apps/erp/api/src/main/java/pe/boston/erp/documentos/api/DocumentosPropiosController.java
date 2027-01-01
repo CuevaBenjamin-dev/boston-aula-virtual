@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import pe.boston.erp.documentos.application.DocumentosPropios;
 import pe.boston.erp.documentos.application.CertificadosTaller;
+import pe.boston.erp.documentos.application.CertificadosTrabajo;
 import pe.boston.erp.documentos.application.PlanLectorPropio;
 
 @RestController
@@ -27,14 +28,17 @@ public class DocumentosPropiosController {
   private final DocumentosPropios documentos;
   private final CertificadosTaller certificados;
   private final PlanLectorPropio planLector;
+  private final CertificadosTrabajo laborales;
   private final URI estado;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
   public DocumentosPropiosController(DocumentosPropios documentos,CertificadosTaller certificados,PlanLectorPropio planLector,
+      CertificadosTrabajo laborales,
       @Value("${BOSTON_IDENTIDAD_URL:http://identidad:9000}") String identidad) {
     this.documentos=documentos;
     this.certificados=certificados;
     this.planLector=planLector;
+    this.laborales=laborales;
     this.estado=URI.create(identidad+"/api/identidad/documentos/estado");
   }
 
@@ -71,7 +75,20 @@ public class DocumentosPropiosController {
       .body(planLector.leer(estudiante(actor)));
   }
 
-  private UUID estudiante(Jwt actor) {
+  @GetMapping("/laborales")
+  public ResponseEntity<List<CertificadosTrabajo.Documento>> laborales(@AuthenticationPrincipal Jwt actor) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(laborales.propios(titular(actor)));
+  }
+
+  @GetMapping("/laborales/{id}")
+  public ResponseEntity<byte[]> laboral(@AuthenticationPrincipal Jwt actor,@PathVariable UUID id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .body(laborales.pdf(id,titular(actor)));
+  }
+
+  private UUID estudiante(Jwt actor) { return titular(actor); }
+
+  private UUID titular(Jwt actor) {
     var solicitud=HttpRequest.newBuilder(estado).timeout(Duration.ofSeconds(5))
       .header("Authorization","Bearer "+actor.getTokenValue()).GET().build();
     int codigo;

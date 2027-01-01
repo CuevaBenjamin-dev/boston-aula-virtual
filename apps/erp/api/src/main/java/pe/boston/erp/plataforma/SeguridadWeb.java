@@ -79,17 +79,23 @@ public class SeguridadWeb {
   @Bean @Order(1)
   SecurityFilterChain seguridadDocumentosPropios(HttpSecurity http) throws Exception {
     http.securityMatcher("/api/erp/v1/integracion/documentos-propios/**")
-      .authorizeHttpRequests(reglas -> reglas.requestMatchers(org.springframework.http.HttpMethod.GET, "/**")
-        .access((auth, contexto) -> new AuthorizationDecision(
-          auth.get() instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token
-          && "ESTUDIANTE".equals(token.getToken().getClaimAsString("tipo"))
-          && Boolean.TRUE.equals(token.getToken().getClaim("documentos_propios"))
-          && ID_SESION.matcher(java.util.Objects.toString(token.getToken().getClaim("referencia_erp"),"")).matches()))
+      .authorizeHttpRequests(reglas -> reglas
+        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/erp/v1/integracion/documentos-propios/laborales/**")
+        .access((auth, contexto) -> new AuthorizationDecision(documentosPropios(auth.get(),"DOCENTE")))
+        .requestMatchers(org.springframework.http.HttpMethod.GET, "/**")
+        .access((auth, contexto) -> new AuthorizationDecision(documentosPropios(auth.get(),"ESTUDIANTE")))
         .anyRequest().denyAll())
       .oauth2ResourceServer(o -> o.jwt(org.springframework.security.config.Customizer.withDefaults()))
       .sessionManagement(s -> s.sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
       .csrf(c -> c.disable());
     return http.build();
+  }
+
+  private static boolean documentosPropios(org.springframework.security.core.Authentication auth,String tipo) {
+    return auth instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token
+        && tipo.equals(token.getToken().getClaimAsString("tipo"))
+        && Boolean.TRUE.equals(token.getToken().getClaim("documentos_propios"))
+        && ID_SESION.matcher(java.util.Objects.toString(token.getToken().getClaim("referencia_erp"),"")).matches();
   }
 
   @Bean @Order(1)
@@ -109,21 +115,22 @@ public class SeguridadWeb {
   }
 
   @Bean @Order(2)
-  SecurityFilterChain seguridad(HttpSecurity http, OAuth2AuthorizedClientService clientes,
+  SecurityFilterChain seguridad(HttpSecurity http, OAuth2AuthorizedClientService clientes,PermisosModulos permisos,
       @Value("${BOSTON_ERP_SESSION_ABSOLUTE_SECONDS:86400}") long duracionAbsoluta,
       @Value("${BOSTON_ERP_PUBLIC_URL:http://127.0.0.1:8089}") String publico,
       @Value("${BOSTON_ERP_AUTH_PUBLIC_URL:http://127.0.0.1:9000}") String identidad) throws Exception {
     http.authorizeHttpRequests(reglas -> reglas
         .requestMatchers("/actuator/health", "/actuator/info", "/error", "/oauth2/**",
           "/login/**", "/api/erp/v1/sesion").permitAll()
-        .requestMatchers("/api/erp/v1/administracion/solicitudes-acceso/**").access((auth, contexto) -> {
-          String rol = AccesoErp.rol(auth.get());
-          return new AuthorizationDecision("ADMINISTRADOR".equals(rol) || AccesoErp.gestionaErp(rol));
-        })
-        .requestMatchers("/api/erp/v1/administracion/cuentas/**").access((auth, contexto) ->
+        .requestMatchers("/api/erp/v1/administracion/cuentas/**","/api/erp/v1/administracion/roles/**").access((auth, contexto) ->
           new AuthorizationDecision("ADMINISTRADOR".equals(AccesoErp.rol(auth.get()))))
-        .requestMatchers("/api/erp/v1/**").access((auth, contexto) ->
+        .requestMatchers("/api/erp/v1/integracion/estado","/api/erp/v1/integracion/*/reintentar").access((auth, contexto) ->
           new AuthorizationDecision(AccesoErp.gestionaErp(AccesoErp.rol(auth.get()))))
+        .requestMatchers("/api/erp/v1/openapi","/api/erp/v1/openapi/**").access((auth, contexto) ->
+          new AuthorizationDecision(permisos.permite(AccesoErp.rol(auth.get()),"inicio")))
+        .requestMatchers("/api/erp/v1/**").access((auth, contexto) ->
+          new AuthorizationDecision(permisos.permite(AccesoErp.rol(auth.get()),
+            PermisosModulos.moduloHttp(contexto.getRequest().getRequestURI()))))
         .anyRequest().denyAll())
       .exceptionHandling(errores -> errores.defaultAuthenticationEntryPointFor(
         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),

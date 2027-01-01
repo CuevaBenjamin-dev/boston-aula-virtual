@@ -64,14 +64,15 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
       .requestMatchers(HttpMethod.GET, "/api/sesion", "/api/aula/perfil", "/api/aula/perfil/foto",
         "/api/aula/documentos", "/api/aula/documentos/{edicion}",
         "/api/aula/documentos/certificados", "/api/aula/documentos/certificados/{edicion}",
-        "/api/aula/documentos/plan-lector", "/api/aula/documentos/plan-lector/pdf").authenticated()
+        "/api/aula/documentos/plan-lector", "/api/aula/documentos/plan-lector/pdf",
+        "/api/aula/documentos/laborales", "/api/aula/documentos/laborales/{id}").authenticated()
       .requestMatchers(HttpMethod.POST, "/api/aula/perfil/foto", "/api/aula/cuentas/mi-clave").authenticated()
       .requestMatchers("/api/**").access((auth, contexto) -> {
         var actual=auth.get();
-        boolean estudiante=actual.getPrincipal() instanceof OidcUser usuario
-          && "ESTUDIANTE".equals(usuario.getClaimAsString("tipo"));
+        boolean documental=actual.getPrincipal() instanceof OidcUser usuario
+          && java.util.Set.of("ESTUDIANTE","DOCENTE","RECURSOS_HUMANOS").contains(usuario.getClaimAsString("tipo"));
         return new AuthorizationDecision(actual.isAuthenticated()
-          && !(actual instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) && !estudiante);
+          && !(actual instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) && !documental);
       })
       .anyRequest().denyAll())
       .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), request -> request.getRequestURI().startsWith("/api/")))

@@ -54,10 +54,11 @@ import org.springframework.web.server.ResponseStatusException;
     if (actor == null || !Boolean.TRUE.equals(actor.getClaim("documentos_propios"))
         || actor.getClaimAsString("cuenta_id") == null
         || !Boolean.TRUE.equals(db.queryForObject("""
-          SELECT EXISTS(SELECT 1 FROM cuentas WHERE id=? AND referencia_erp=? AND tipo='ESTUDIANTE'
-            AND activo AND NOT resguardo_siagie AND NOT cambio_clave_obligatorio AND sesion_version=?)
+          SELECT EXISTS(SELECT 1 FROM cuentas WHERE id=? AND referencia_erp=? AND tipo=?
+            AND activo AND NOT bloqueo_administrativo AND NOT resguardo_siagie AND NOT cambio_clave_obligatorio AND sesion_version=?)
           """,Boolean.class,UUID.fromString(actor.getClaimAsString("cuenta_id")),
-          UUID.fromString(actor.getClaimAsString("referencia_erp")),((Number)actor.getClaim("sesion_version")).intValue())))
+          UUID.fromString(actor.getClaimAsString("referencia_erp")),actor.getClaimAsString("tipo"),
+          ((Number)actor.getClaim("sesion_version")).intValue())))
       throw new AccessDeniedException("Acceso documental no habilitado");
   }
 
@@ -77,10 +78,17 @@ import org.springframework.web.server.ResponseStatusException;
     return encontrados.isEmpty()?Map.of("activo",false,"sesionVersion",-1):encontrados.getFirst();
   }
   @PostMapping("/cuentas") @ResponseStatus(HttpStatus.CREATED) @Transactional public Map<String,UUID> crear(@RequestBody Nueva d) {
-    if(d.usuario()==null||!d.usuario().matches("[a-z0-9._-]{4,120}")||d.claveInicial()==null||d.claveInicial().length()<12||!List.of("ESTUDIANTE","DOCENTE","COORDINACION","DIRECCION","ADMINISTRADOR").contains(d.tipo())) throw new IllegalArgumentException("Cuenta inválida");
+    if(d.usuario()==null||!d.usuario().matches("[a-z0-9._-]{4,120}")||d.claveInicial()==null||d.claveInicial().length()<12
+      ||d.claveInicial().length()>128
+      ||!List.of("ESTUDIANTE","DOCENTE","COORDINACION","DIRECCION","ADMINISTRADOR","RECURSOS_HUMANOS").contains(d.tipo())) throw new IllegalArgumentException("Cuenta inválida");
     if(("ESTUDIANTE".equals(d.tipo())||"DOCENTE".equals(d.tipo()))&&d.referenciaErp()==null) throw new IllegalArgumentException("Vínculo ERP requerido");
     if(d.developer()&&!"ADMINISTRADOR".equals(d.tipo())) throw new IllegalArgumentException("Developer requiere administración");
-    UUID id=UUID.randomUUID(); db.update("INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,developer) VALUES (?,?,?,?,?,?)",id,d.usuario(),encoder.encode(d.claveInicial()),d.tipo(),d.referenciaErp(),d.developer());
+    UUID id=UUID.randomUUID();
+    if (db.update("""
+        INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,developer) VALUES (?,?,?,?,?,?)
+        ON CONFLICT DO NOTHING
+        """,id,d.usuario(),encoder.encode(d.claveInicial()),d.tipo(),d.referenciaErp(),d.developer())==0)
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta ya existe");
     auditar(id,"CUENTA_CREADA"); return Map.of("id",id);
   }
   @PostMapping("/docentes") @ResponseStatus(HttpStatus.CREATED) @Transactional public Map<String,UUID> crearDocente(@RequestBody NuevaDocente d) {

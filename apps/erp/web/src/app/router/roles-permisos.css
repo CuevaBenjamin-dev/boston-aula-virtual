@@ -1,0 +1,7 @@
+.roles-permisos { display: grid; grid-template-columns: minmax(190px, 250px) minmax(380px, 1fr); gap: 18px; align-items: start; }
+.roles-opciones, .roles-casillas { display: grid; gap: 10px; }
+.roles-opciones button { text-align: left; }
+.roles-opciones [aria-pressed="true"] { background: #eaf3fa; border-color: currentColor; }
+.roles-casillas { margin: 0 0 16px; padding: 0; border: 0; }
+.roles-casillas label { display: flex; align-items: center; gap: 10px; padding: 6px; }
+.roles-casillas legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

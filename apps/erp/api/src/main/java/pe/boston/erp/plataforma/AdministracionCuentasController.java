@@ -25,6 +25,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/erp/v1/administracion/cuentas")
 public class AdministracionCuentasController {
   record Estado(Boolean activo) {}
+  record AltaRecursosHumanos(String claveInicial) {
+    @Override public String toString() { return "AltaRecursosHumanos[credencial reservada]"; }
+  }
   private final String identidad;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
@@ -51,6 +54,21 @@ public class AdministracionCuentasController {
       .PUT(HttpRequest.BodyPublishers.ofString("{\"activo\":"+datos.activo()+"}")).build());
   }
 
+  @PostMapping("/recursos-humanos") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void crearRecursosHumanos(@RegisteredOAuth2AuthorizedClient("boston-erp") OAuth2AuthorizedClient cliente,
+      @RequestBody AltaRecursosHumanos datos) {
+    if (datos.claveInicial()==null || datos.claveInicial().length()<12 || datos.claveInicial().length()>128)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"La contraseña debe tener entre 12 y 128 caracteres");
+    try {
+      byte[] json=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(java.util.Map.of(
+          "usuario","rrhhboston","tipo","RECURSOS_HUMANOS","claveInicial",datos.claveInicial(),"developer",false));
+      enviar(peticion("/cuentas",cliente).header("Content-Type","application/json")
+          .POST(HttpRequest.BodyPublishers.ofByteArray(json)).build());
+    } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Datos de cuenta inválidos");
+    }
+  }
+
   @PostMapping("/{id}/clave-temporal")
   ResponseEntity<String> temporal(@PathVariable UUID id,
       @RegisteredOAuth2AuthorizedClient("boston-erp") OAuth2AuthorizedClient cliente) {
@@ -72,9 +90,9 @@ public class AdministracionCuentasController {
     try {
       var respuesta=http.send(solicitud,HttpResponse.BodyHandlers.ofString());
       return switch(respuesta.statusCode()) {
-        case 200,204 -> respuesta.body();
+        case 200,201,204 -> respuesta.body();
         case 400,401,403,404 -> throw new ResponseStatusException(HttpStatus.valueOf(respuesta.statusCode()));
-        case 409 -> throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta permanece en resguardo");
+        case 409 -> throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta ya existe o no admite esta operación");
         default -> throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Identidad temporalmente inaccesible");
       };
     } catch (InterruptedException error) {

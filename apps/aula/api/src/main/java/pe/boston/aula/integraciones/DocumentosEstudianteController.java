@@ -74,8 +74,29 @@ public class DocumentosEstudianteController {
       .body(erp.planLectorPropio(credencial(actor,cliente),true));
   }
 
+  @GetMapping("/laborales")
+  public ResponseEntity<byte[]> laborales(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+      .body(erp.laboralPropio(credencial(actor,cliente,"DOCENTE"),null));
+  }
+
+  @GetMapping("/laborales/{id}")
+  public ResponseEntity<byte[]> laboral(@AuthenticationPrincipal OidcUser actor,
+      @RegisteredOAuth2AuthorizedClient("boston") OAuth2AuthorizedClient cliente,
+      @PathVariable UUID id,@RequestParam(defaultValue="false") boolean descargar) {
+    var disposicion=descargar?ContentDisposition.attachment():ContentDisposition.inline();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+      .header(HttpHeaders.CONTENT_DISPOSITION,disposicion.filename("documento-laboral.pdf").build().toString())
+      .header("X-Content-Type-Options","nosniff").body(erp.laboralPropio(credencial(actor,cliente,"DOCENTE"),id));
+  }
+
   private String credencial(OidcUser actor, OAuth2AuthorizedClient cliente) {
-    if (actor==null || !"ESTUDIANTE".equals(actor.getClaimAsString("tipo")))
+    return credencial(actor,cliente,"ESTUDIANTE");
+  }
+
+  private String credencial(OidcUser actor, OAuth2AuthorizedClient cliente,String tipo) {
+    if (actor==null || cliente==null || !tipo.equals(actor.getClaimAsString("tipo")))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     return cliente.getAccessToken().getTokenValue();
   }

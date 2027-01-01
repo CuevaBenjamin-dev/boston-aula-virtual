@@ -36,17 +36,17 @@ class TemporalesEstudiantiles {
 
   Emision restablecer(UUID id,String actor) {
     var filas=db.queryForList("""
-      SELECT usuario,origen_siagie,activo FROM cuentas
-      WHERE id=? AND tipo='ESTUDIANTE' FOR UPDATE
+      SELECT usuario,origen_siagie,activo,tipo FROM cuentas
+      WHERE id=? AND tipo IN ('ESTUDIANTE','DOCENTE') FOR UPDATE
       """,id);
-    if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Cuenta estudiantil no encontrada");
+    if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Cuenta estudiantil o docente no encontrada");
     var fila=filas.getFirst();
     String usuario=(String)fila.get("usuario");
     String clave=generar();
     db.update("""
-      UPDATE cuentas SET clave_hash=?,cambio_clave_obligatorio=true,intentos_fallidos=0,bloqueado_hasta=NULL,
+      UPDATE cuentas SET clave_hash=?,cambio_clave_obligatorio=?,intentos_fallidos=0,bloqueado_hasta=NULL,
         sesion_version=sesion_version+1 WHERE id=?
-      """,encoder.encode(clave),id);
+      """,encoder.encode(clave),"ESTUDIANTE".equals(fila.get("tipo")),id);
     revocar(id,usuario);
     if (Boolean.TRUE.equals(fila.get("origen_siagie")))
       custodia.actualizar(usuario,Boolean.TRUE.equals(fila.get("activo"))?clave:null);
