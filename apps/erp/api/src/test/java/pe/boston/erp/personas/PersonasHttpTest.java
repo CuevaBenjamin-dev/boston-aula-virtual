@@ -22,8 +22,10 @@ import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import pe.boston.erp.plataforma.IntegracionInstitucional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -38,6 +40,7 @@ class PersonasHttpTest {
   }
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
+  @MockitoBean IntegracionInstitucional integracion;
   ObjectMapper json = new ObjectMapper();
 
   @Test void buscaNombresSinDistinguirTildesYCajaMientrasSeEscribe() throws Exception {
@@ -124,6 +127,8 @@ class PersonasHttpTest {
     mvc.perform(delete(ruta).with(authentication(actor("DOCENTE",null))).with(csrf()))
       .andExpect(status().isForbidden());
     mvc.perform(delete(ruta).with(authentication(actor("COORDINACION",null))).with(csrf()))
+      .andExpect(status().isBadRequest());
+    mvc.perform(delete(ruta).with(authentication(actor("COORDINACION",null))).with(csrf()).header("X-Confirmacion","ELIMINAR"))
       .andExpect(status().isNoContent());
     mvc.perform(get(ruta).with(authentication(actor("DIRECCION",null))))
       .andExpect(status().isNotFound());
@@ -141,7 +146,7 @@ class PersonasHttpTest {
         Map.of("estudianteId",vinculada.toString(),"familiarId",familiar.toString(),"tipo","MADRE"))))
       .andExpect(status().isCreated());
     mvc.perform(delete("/api/erp/v1/personas/"+vinculada)
-      .with(authentication(actor("DIRECCION",null))).with(csrf()))
+      .with(authentication(actor("DIRECCION",null))).with(csrf()).header("X-Confirmacion","ELIMINAR"))
       .andExpect(status().isConflict());
     assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM per_personas WHERE id=?",Integer.class,vinculada));
   }

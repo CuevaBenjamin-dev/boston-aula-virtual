@@ -38,24 +38,70 @@ public class PersonasRepositorio {
 
   public void bloquear(UUID id) { jdbc.queryForObject("SELECT id FROM per_personas WHERE id=? FOR UPDATE", UUID.class, id); }
 
-  public boolean eliminablePorError(UUID id) {
+  public boolean soloCondicionesLaborales(UUID id) {
     return Boolean.TRUE.equals(jdbc.queryForObject("""
-      SELECT (SELECT count(*) = 1 AND bool_and(accion = 'PERSONA_CREADA') FROM per_eventos WHERE persona_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM per_eventos WHERE recurso_id = ? AND persona_id <> ?)
-        AND NOT EXISTS (SELECT 1 FROM per_parentescos WHERE estudiante_id = ? OR familiar_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM per_apoderamientos WHERE estudiante_id = ? OR apoderado_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM asi_asignaciones WHERE docente_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM mat_matriculas WHERE persona_id = ?
-          OR borrador->>'personaId' = ? OR borrador->'apoderado'->>'personaId' = ?)
-        AND NOT EXISTS (SELECT 1 FROM erp_solicitudes_externas
-          WHERE entidad_tipo = 'PERSONA' AND entidad_id = ? AND estado <> 'PENDIENTE_NO_CONECTADO')
-      """, Boolean.class, id, id, id, id, id, id, id, id, id,
-      id.toString(), id.toString(), id));
+      SELECT NOT EXISTS (SELECT 1 FROM per_condiciones WHERE persona_id=? AND NOT origen_laboral)
+      """,Boolean.class,id));
+  }
+
+  public List<String> dependenciasDeEliminacion(UUID id) {
+    jdbc.query("""
+      SELECT id FROM erp_solicitudes_externas
+      WHERE entidad_tipo IN ('PERSONA','PERFIL','SIAGIE_CUENTA') AND entidad_id=? FOR UPDATE
+      """,r -> {},id);
+    return jdbc.queryForList("""
+      WITH ficha AS (SELECT CAST(? AS uuid) id)
+      SELECT dependencia FROM ficha CROSS JOIN LATERAL (
+        SELECT 'parentescos vigentes o pendientes de cierre' AS dependencia WHERE EXISTS (
+          SELECT 1 FROM per_parentescos WHERE (estudiante_id=ficha.id OR familiar_id=ficha.id)
+            AND (vigente_hasta IS NULL OR vigente_hasta>now()))
+        UNION ALL SELECT 'apoderamientos vigentes o pendientes de cierre' WHERE EXISTS (
+          SELECT 1 FROM per_apoderamientos WHERE (estudiante_id=ficha.id OR apoderado_id=ficha.id)
+            AND (vigente_hasta IS NULL OR vigente_hasta>now()))
+        UNION ALL SELECT 'asignaciones docentes' WHERE EXISTS (SELECT 1 FROM asi_asignaciones WHERE docente_id=ficha.id)
+        UNION ALL SELECT 'matrículas o borradores' WHERE EXISTS (SELECT 1 FROM mat_matriculas WHERE persona_id=ficha.id
+          OR borrador->>'personaId'=ficha.id::text OR borrador->'apoderado'->>'personaId'=ficha.id::text)
+        UNION ALL SELECT 'certificados de trabajo publicados' WHERE EXISTS (
+          SELECT 1 FROM doc_certificado_trabajo WHERE persona_id=ficha.id AND publicado_en IS NOT NULL)
+        UNION ALL SELECT 'certificados de trabajo emitidos. Revisa y descarta el certificado incorrecto en Documentos' WHERE EXISTS (
+          SELECT 1 FROM doc_certificado_trabajo WHERE persona_id=ficha.id AND publicado_en IS NULL)
+        UNION ALL SELECT 'documentos SIAGIE, certificados de talleres o firmas institucionales' WHERE
+          EXISTS (SELECT 1 FROM doc_siagie_estudiantes WHERE persona_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM doc_siagie_tutores WHERE persona_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM doc_siagie_incorporaciones WHERE estudiante_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM doc_siagie_documentos_declarados WHERE persona_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM doc_certificados_taller WHERE estudiante_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM doc_firmantes WHERE persona_id=ficha.id)
+        UNION ALL SELECT 'registros de asistencia' WHERE
+          EXISTS (SELECT 1 FROM mat_tramos_asistencia WHERE persona_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM ast_borradores WHERE persona_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM ast_registros WHERE persona_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM ast_justificaciones WHERE estudiante_id=ficha.id)
+          OR EXISTS (SELECT 1 FROM ast_salidas WHERE persona_id=ficha.id)
+        UNION ALL SELECT 'integraciones institucionales procesadas o en curso' WHERE EXISTS (
+          SELECT 1 FROM erp_solicitudes_externas WHERE entidad_tipo IN ('PERSONA','PERFIL','SIAGIE_CUENTA')
+            AND entidad_id=ficha.id AND estado<>'PENDIENTE_NO_CONECTADO')
+      ) AS dependencias
+      """,String.class,id);
   }
 
   public void eliminarRegistroIncorrecto(UUID id, String actor) {
-    jdbc.update("INSERT INTO per_eliminaciones(persona_id,actor_sub) VALUES(?,?)", id, actor);
-    jdbc.update("DELETE FROM erp_solicitudes_externas WHERE entidad_tipo='PERSONA' AND entidad_id=?", id);
+    jdbc.update("""
+      INSERT INTO per_eliminaciones(persona_id,actor_sub,historial)
+      SELECT ?,?,jsonb_build_object(
+        'parentescos',coalesce((SELECT jsonb_agg(to_jsonb(v)) FROM per_parentescos v
+          WHERE (estudiante_id=? OR familiar_id=?) AND vigente_hasta<=now()),'[]'::jsonb),
+        'apoderamientos',coalesce((SELECT jsonb_agg(to_jsonb(v)) FROM per_apoderamientos v
+          WHERE (estudiante_id=? OR apoderado_id=?) AND vigente_hasta<=now()),'[]'::jsonb),
+        'condiciones',coalesce((SELECT jsonb_agg(to_jsonb(c)) FROM per_condiciones c WHERE persona_id=?),'[]'::jsonb),
+        'eventos',coalesce((SELECT jsonb_agg(to_jsonb(e)) FROM per_eventos e WHERE persona_id=?),'[]'::jsonb))
+      """,id,actor,id,id,id,id,id,id);
+    jdbc.update("DELETE FROM per_parentescos WHERE (estudiante_id=? OR familiar_id=?) AND vigente_hasta<=now()",id,id);
+    jdbc.update("DELETE FROM per_apoderamientos WHERE (estudiante_id=? OR apoderado_id=?) AND vigente_hasta<=now()",id,id);
+    jdbc.update("""
+      DELETE FROM erp_solicitudes_externas WHERE entidad_tipo IN ('PERSONA','PERFIL','SIAGIE_CUENTA') AND entidad_id=?
+        AND estado='PENDIENTE_NO_CONECTADO'
+      """,id);
     jdbc.update("DELETE FROM per_eventos WHERE persona_id=?", id);
     jdbc.update("DELETE FROM per_documentos WHERE persona_id=?", id);
     jdbc.update("DELETE FROM per_identificaciones_provisionales WHERE persona_id=?", id);

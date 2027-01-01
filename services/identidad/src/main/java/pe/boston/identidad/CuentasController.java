@@ -68,7 +68,10 @@ import org.springframework.web.server.ResponseStatusException;
     if (pagina < 0 || usuario.length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     String filtro=usuario.strip().toLowerCase(java.util.Locale.ROOT);
     var filas=db.queryForList("""
-      SELECT id,usuario,tipo,activo,resguardo_siagie,cambio_clave_obligatorio FROM cuentas
+      SELECT id,usuario,tipo,activo,resguardo_siagie,cambio_clave_obligatorio,
+        (tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NOT NULL AND NOT activo AND bloqueo_administrativo) AS retiro_laboral,
+        (tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NULL) AS retirada
+      FROM cuentas
       WHERE strpos(usuario,?) > 0 OR ?='' ORDER BY usuario,id LIMIT 26 OFFSET ?
       """,filtro,filtro,25L*pagina);
     return Map.of("cuentas",filas.stream().limit(25).toList(),"haySiguiente",filas.size()>25);
@@ -95,10 +98,15 @@ import org.springframework.web.server.ResponseStatusException;
     return crear(new Nueva(d.usuario(),d.claveInicial(),"DOCENTE",d.referenciaErp(),false));
   }
   @PutMapping("/cuentas/{id}/estado") @Transactional public void estado(@PathVariable UUID id,@RequestBody Suspension d) {
-    var filas=db.queryForList("SELECT usuario,resguardo_siagie FROM cuentas WHERE id=? FOR UPDATE",id);
+    var filas=db.queryForList("""
+      SELECT usuario,resguardo_siagie,(tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NULL) AS retirada
+      FROM cuentas WHERE id=? FOR UPDATE
+      """,id);
     if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     if (d.activo() && Boolean.TRUE.equals(filas.getFirst().get("resguardo_siagie")))
       throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta SIAGIE requiere activación segura");
+    if (Boolean.TRUE.equals(filas.getFirst().get("retirada")))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta laboral quedó archivada");
     db.update("UPDATE cuentas SET activo=?,bloqueo_administrativo=?,sesion_version=sesion_version+1 WHERE id=?",
       d.activo(),!d.activo(),id);
     auditar(id,d.activo()?"CUENTA_ACTIVADA":"CUENTA_SUSPENDIDA");

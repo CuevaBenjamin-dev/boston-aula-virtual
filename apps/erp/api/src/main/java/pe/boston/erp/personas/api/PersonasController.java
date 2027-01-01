@@ -39,8 +39,8 @@ public class PersonasController {
     return servicio.ficha(id,actor);
   }
   @DeleteMapping("/{id}") public ResponseEntity<Void> eliminarRegistroIncorrecto(
-      @PathVariable UUID id, Authentication actor) {
-    servicio.eliminarRegistroIncorrecto(id,actor); return ResponseEntity.noContent().build();
+      @PathVariable UUID id,@RequestHeader(value="X-Confirmacion",required=false) String confirmacion, Authentication actor) {
+    servicio.eliminarRegistroIncorrecto(id,confirmacion,actor); return ResponseEntity.noContent().build();
   }
   @PutMapping("/{id}") public ResponseEntity<Void> editar(@PathVariable UUID id,
       @RequestBody EditarPersona p, Authentication actor) {

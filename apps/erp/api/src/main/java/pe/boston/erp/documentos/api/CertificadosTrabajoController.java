@@ -17,6 +17,8 @@ import pe.boston.erp.plataforma.IntegracionInstitucional;
 @RequestMapping("/api/erp/v1/documentos/certificados-trabajo")
 class CertificadosTrabajoController {
   record Emision(CertificadosTrabajo.Fila certificado,IntegracionInstitucional.AccesoLaboral acceso) {}
+  record Descarte(String confirmacion) {}
+  record Revision(String mensaje,List<CertificadosTrabajo.Candidata> candidatas) {}
   private final CertificadosTrabajo certificados;
   CertificadosTrabajoController(CertificadosTrabajo certificados) { this.certificados=certificados; }
 
@@ -53,6 +55,19 @@ class CertificadosTrabajoController {
   @PostMapping("/{id}/publicar")
   CertificadosTrabajo.Fila publicar(@PathVariable UUID id,Authentication actor) {
     return certificados.publicar(id,AccesoErp.actor(actor));
+  }
+
+  @PostMapping("/{id}/descartar")
+  ResponseEntity<Void> descartar(@PathVariable UUID id,@RequestBody Descarte datos,Authentication actor) {
+    if (!"DESCARTAR".equals(datos.confirmacion())) throw new IllegalArgumentException("Escribe DESCARTAR para confirmar");
+    certificados.descartar(id,AccesoErp.actor(actor));
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
+  @ExceptionHandler(CertificadosTrabajo.RevisarIdentidad.class)
+  ResponseEntity<Revision> revisar(CertificadosTrabajo.RevisarIdentidad error) {
+    return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+        .body(new Revision(error.getMessage(),error.candidatas));
   }
 
   @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)

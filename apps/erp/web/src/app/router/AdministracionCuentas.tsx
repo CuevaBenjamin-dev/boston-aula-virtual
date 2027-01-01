@@ -3,7 +3,8 @@ import { erp } from '../../shared/api/erp'
 import type { Sesion } from '../../shared/api/sesion'
 import { CredencialTemporal, type Credencial } from '../../shared/ui/CredencialTemporal'
 
-type Cuenta = { id: string; usuario: string; tipo: string; activo: boolean; resguardo_siagie: boolean; cambio_clave_obligatorio: boolean }
+type Cuenta = { id: string; usuario: string; tipo: string; activo: boolean; resguardo_siagie: boolean;
+  cambio_clave_obligatorio: boolean; retiro_laboral: boolean; retirada: boolean }
 type Listado = { cuentas: Cuenta[]; haySiguiente: boolean }
 const ruta = '/administracion/cuentas'
 
@@ -14,7 +15,8 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
   const [recarga, setRecarga] = useState(0)
   const [listado, setListado] = useState<Listado | null>(null)
   const [elegida, setElegida] = useState<Cuenta | null>(null)
-  const [accion, setAccion] = useState<'estado' | 'habilitar' | 'restablecer'>('estado')
+  const [accion, setAccion] = useState<'estado' | 'habilitar' | 'restablecer' | 'retirar'>('estado')
+  const [confirmacionRetiro, setConfirmacionRetiro] = useState('')
   const [credencial, setCredencial] = useState<Credencial | null>(null)
   const [reseteoDocente, setReseteoDocente] = useState(false)
   const [guardando, setGuardando] = useState(false)
@@ -46,6 +48,9 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
       } else if (accion === 'habilitar') {
         await erp(cuenta + '/habilitar', sesion, 'POST')
         setAviso('Cuenta habilitada. Consulta la custodia SIAGIE si se emitió una contraseña.')
+      } else if (accion === 'retirar') {
+        await erp(cuenta + '/retiro-laboral', sesion, 'POST', { confirmacion: confirmacionRetiro })
+        setAviso('Cuenta de prueba archivada. Ya puedes revisar la eliminación de la ficha en Personas.')
       } else {
         await erp(cuenta + '/estado', sesion, 'PUT', { activo: !elegida.activo })
         setAviso(elegida.activo ? 'Cuenta suspendida.' : 'Cuenta reactivada.')
@@ -62,6 +67,7 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
 
   function elegir(cuenta: Cuenta, operacion: typeof accion) {
     setCredencial(null)
+    setConfirmacionRetiro('')
     setAccion(operacion)
     setElegida(cuenta)
   }
@@ -109,23 +115,28 @@ export function AdministracionCuentas({ sesion }: { sesion: Sesion }) {
           cambioObligatorio={!reseteoDocente} copiar={reseteoDocente} />}
         {error && <p role="alert" className="per-aviso">{error}</p>}
         {elegida && <div className="per-aviso" role="group" aria-label="Confirmar cambio de estado">
-          <p>¿{accion === 'restablecer' ? 'Restablecer la contraseña de' : accion === 'habilitar' ? 'Habilitar' :
+          <p>¿{accion === 'retirar' ? 'Retirar' : accion === 'restablecer' ? 'Restablecer la contraseña de' : accion === 'habilitar' ? 'Habilitar' :
             elegida.activo ? 'Suspender' : 'Reactivar'} la cuenta {elegida.usuario}?</p>
-          <button className="boton-principal" disabled={guardando} onClick={() => void cambiarEstado()}>Confirmar</button>
+          {accion === 'retirar' && <label className="per-campo">Escribe RETIRAR para archivar la cuenta de prueba
+            <input autoComplete="off" value={confirmacionRetiro} onChange={e => setConfirmacionRetiro(e.target.value)} />
+          </label>}
+          <button className="boton-principal" disabled={guardando || (accion === 'retirar' && confirmacionRetiro !== 'RETIRAR')}
+            onClick={() => void cambiarEstado()}>Confirmar</button>
           <button className="per-secundario" disabled={guardando} onClick={() => setElegida(null)}>Cancelar</button>
         </div>}
         {!listado && !error && <p role="status">Consultando cuentas…</p>}
         {listado?.cuentas.length === 0 && <p>No se encontraron cuentas.</p>}
         {listado && <div role="list">{listado.cuentas.map(cuenta => <div className="per-fila" role="listitem" key={cuenta.id}>
           <div><strong>{cuenta.usuario}</strong><small>{cuenta.tipo} · {cuenta.resguardo_siagie ? 'En resguardo' :
-            cuenta.activo ? cuenta.cambio_clave_obligatorio ? 'Cambio de contraseña requerido' : 'Activa' : 'Suspendida'}</small></div>
-          {cuenta.usuario !== sesion.usuario && <div>
+            cuenta.retirada ? 'Archivada' : cuenta.activo ? cuenta.cambio_clave_obligatorio ? 'Cambio de contraseña requerido' : 'Activa' : 'Suspendida'}</small></div>
+          {!cuenta.retirada && cuenta.usuario !== sesion.usuario && <div>
             {!cuenta.resguardo_siagie && <button disabled={!!elegida} onClick={() => elegir(cuenta, 'estado')}>
               {cuenta.activo ? 'Suspender' : 'Reactivar'}</button>}
             {cuenta.tipo === 'ESTUDIANTE' && (cuenta.resguardo_siagie
               ? <button disabled={!!elegida} onClick={() => elegir(cuenta, 'habilitar')}>Habilitar</button>
               : <button disabled={!!elegida} onClick={() => elegir(cuenta, 'restablecer')}>Restablecer contraseña</button>)}
             {cuenta.tipo === 'DOCENTE' && <button disabled={!!elegida} onClick={() => elegir(cuenta, 'restablecer')}>Restablecer contraseña</button>}
+            {cuenta.retiro_laboral && <button disabled={!!elegida} onClick={() => elegir(cuenta, 'retirar')}>Retirar cuenta docente de prueba</button>}
           </div>}
         </div>)}</div>}
         {listado && (pagina > 0 || listado.haySiguiente) && <div className="per-paginacion">

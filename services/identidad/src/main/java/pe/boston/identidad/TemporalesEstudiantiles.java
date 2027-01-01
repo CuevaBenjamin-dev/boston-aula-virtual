@@ -37,7 +37,7 @@ class TemporalesEstudiantiles {
   Emision restablecer(UUID id,String actor) {
     var filas=db.queryForList("""
       SELECT usuario,origen_siagie,activo,tipo FROM cuentas
-      WHERE id=? AND tipo IN ('ESTUDIANTE','DOCENTE') FOR UPDATE
+      WHERE id=? AND (tipo='ESTUDIANTE' OR (tipo='DOCENTE' AND NOT (origen_laboral AND referencia_erp IS NULL))) FOR UPDATE
       """,id);
     if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Cuenta estudiantil o docente no encontrada");
     var fila=filas.getFirst();

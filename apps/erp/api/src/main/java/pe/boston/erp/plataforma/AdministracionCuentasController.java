@@ -18,21 +18,29 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.annotation.RegisteredOAuth2AuthorizedClient;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import pe.boston.erp.personas.PersonasParaCuentas;
 
 @RestController
 @RequestMapping("/api/erp/v1/administracion/cuentas")
 public class AdministracionCuentasController {
   record Estado(Boolean activo) {}
+  record Retiro(String confirmacion) {}
   record AltaRecursosHumanos(String claveInicial) {
     @Override public String toString() { return "AltaRecursosHumanos[credencial reservada]"; }
   }
   private final String identidad;
+  private final IntegracionInstitucional integracion;
+  private final PersonasParaCuentas personas;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
-  AdministracionCuentasController(@Value("${BOSTON_IDENTIDAD_URL:http://identidad:9000}") String identidad) {
+  AdministracionCuentasController(@Value("${BOSTON_IDENTIDAD_URL:http://identidad:9000}") String identidad,
+      IntegracionInstitucional integracion,PersonasParaCuentas personas) {
     this.identidad=identidad+"/api/identidad";
+    this.integracion=integracion;
+    this.personas=personas;
   }
 
   @GetMapping
@@ -79,6 +87,22 @@ public class AdministracionCuentasController {
   @PostMapping("/{id}/habilitar") @ResponseStatus(HttpStatus.NO_CONTENT)
   void habilitar(@PathVariable UUID id,@RegisteredOAuth2AuthorizedClient("boston-erp") OAuth2AuthorizedClient cliente) {
     enviar(peticion("/cuentas/"+id+"/habilitar-estudiante",cliente).POST(HttpRequest.BodyPublishers.noBody()).build());
+  }
+
+  @PostMapping("/{id}/retiro-laboral") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
+  void retirarLaboral(@PathVariable UUID id,@RequestBody Retiro datos,@AuthenticationPrincipal OidcUser actor) {
+    if (!"RETIRAR".equals(datos.confirmacion()))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Escribe RETIRAR para confirmar");
+    UUID persona=integracion.personaParaRetiroLaboral(id);
+    if (!personas.admiteRetiroLaboral(persona))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La ficha conserva documentación o un uso institucional que impide retirar la cuenta");
+    integracion.retirarCuentaLaboral(id,persona,actor.getSubject());
+  }
+
+  @ExceptionHandler(ResponseStatusException.class)
+  ResponseEntity<java.util.Map<String,String>> respuestaError(ResponseStatusException error) {
+    return ResponseEntity.status(error.getStatusCode()).body(java.util.Map.of("mensaje",
+        error.getReason()==null?"No se pudo completar la operación de cuenta":error.getReason()));
   }
 
   private HttpRequest.Builder peticion(String ruta, OAuth2AuthorizedClient cliente) {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { erp } from '../../shared/api/erp'
+import { Link } from 'react-router-dom'
+import { erp, tokenCsrf } from '../../shared/api/erp'
 import type { Sesion } from '../../shared/api/sesion'
 import { CredencialTemporal, type Credencial } from '../../shared/ui/CredencialTemporal'
 import { IconoInstitucional } from '../../shared/ui/IconoInstitucional'
@@ -8,6 +9,8 @@ type Fila = { id: string; nombres: string; apellidos: string; dni: string; cargo
   emision: string; firmante: string; publicadoEn: string | null }
 type Acceso = { estado: string; usuario: string | null; claveTemporal: string | null }
 type Emision = { certificado: Fila; acceso: Acceso }
+type Candidata = { id: string; nombres: string; apellidos: string; documento: string; motivo: string; confirmable: boolean }
+type Revision = { mensaje: string; candidatas: Candidata[] }
 const ruta = '/documentos/certificados-trabajo'
 const firmas: Record<string,string> = { YAELI: 'Yaelí Capellán Rodríguez', ELIAS: 'Elías Capellán Rodríguez' }
 const filtros = { anio: '', dni: '', nombres: '', apellidos: '', firmante: '' }
@@ -25,6 +28,9 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
   const [ocupado, setOcupado] = useState(false)
   const [idEmision, setIdEmision] = useState(() => crypto.randomUUID())
   const [confirmar, setConfirmar] = useState<Fila | null>(null)
+  const [revision, setRevision] = useState<Revision | null>(null)
+  const [descarte, setDescarte] = useState<Fila | null>(null)
+  const [textoDescarte, setTextoDescarte] = useState('')
   const [credencial, setCredencial] = useState<Credencial | null>(null)
   const [reintento, setReintento] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -64,14 +70,28 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
     }
   }
 
-  async function emitir(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault()
+  async function emitir(candidata?: Candidata) {
     setOcupado(true); setError(''); setAviso(''); setCredencial(null); setReintento(null)
     try {
-      const resultado = await erp<Emision>(ruta, sesion, 'POST', {
-        ...formulario, id: idEmision, tieneCuenta: formulario.tieneCuenta === 'si',
+      const respuesta = await fetch('/api/erp/v1' + ruta, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': tokenCsrf() },
+        body: JSON.stringify({ ...formulario, id: idEmision, tieneCuenta: formulario.tieneCuenta === 'si',
+          confirmacion: candidata && { id: candidata.id, nombres: candidata.nombres, apellidos: candidata.apellidos },
+        }),
       })
+      if (!respuesta.ok) {
+        const detalle = await respuesta.json().catch(() => null) as Partial<Revision> | null
+        if (respuesta.status === 409 && detalle?.candidatas?.length) {
+          setRevision({ mensaje: detalle.mensaje ?? 'Revisa la identidad de la persona.', candidatas: detalle.candidatas })
+          return
+        }
+        setRevision(null)
+        throw new Error(detalle?.mensaje ?? `No se pudo emitir el certificado (${respuesta.status}).`)
+      }
+      const resultado: Emision = await respuesta.json()
       accesoResultado(resultado.acceso, resultado.certificado.id)
+      setRevision(null)
       setIdEmision(crypto.randomUUID())
       setFormulario(datos); setPagina(0); setRecarga(n => n+1)
     } catch (e) {
@@ -97,8 +117,22 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
     finally { setOcupado(false) }
   }
 
-  const campo = (clave: keyof typeof datos, valor: string) =>
+  async function descartar(fila: Fila) {
+    setOcupado(true); setError(''); setAviso(''); setCredencial(null)
+    try {
+      await erp<void>(ruta + '/' + fila.id + '/descartar', sesion, 'POST', { confirmacion: textoDescarte })
+      setDescarte(null)
+      if (reintento === fila.id) setReintento(null)
+      setRecarga(n => n+1)
+      setAviso('Certificado descartado y conservado en el archivo privado.')
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo descartar el certificado.') }
+    finally { setOcupado(false) }
+  }
+
+  const campo = (clave: keyof typeof datos, valor: string) => {
+    setRevision(null)
     setFormulario(actual => ({ ...actual, [clave]: valor }))
+  }
   return <>
     <div className="erp-pagina-titulo"><h2>Certificados de trabajo</h2></div>
     {error && <p className="per-aviso" role="alert">{error}</p>}
@@ -108,7 +142,7 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
       onClick={() => void reintentarCuenta(reintento)}>Reintentar comprobación de cuenta</button>}
     <section className="per-panel">
       <div className="per-panel-cabecera"><h3>Emitir certificado</h3></div>
-      <form onSubmit={emitir}>
+      <form onSubmit={(evento: FormEvent<HTMLFormElement>) => { evento.preventDefault(); void emitir() }}>
         <fieldset className="trabajo-campos" disabled={ocupado}>
           <legend className="sr-only">Datos de emisión</legend>
           {([['nombres','Nombres'],['apellidos','Apellidos'],['dni','DNI']] as const).map(([id, etiqueta]) =>
@@ -133,8 +167,21 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
             <option value="si">Sí</option><option value="no">No</option>
           </select></label>
         </fieldset>
-        <button className="boton-principal" type="submit" disabled={ocupado}>{ocupado ? 'Procesando…' : 'Emitir certificado'}</button>
+        <button className="boton-principal" type="submit" disabled={ocupado || !!revision}>{ocupado ? 'Procesando…' : 'Emitir certificado'}</button>
       </form>
+      {revision && <div className="per-aviso" role="group" aria-label="Revisión de identidad">
+        <p>{revision.mensaje}</p>
+        {revision.candidatas.map(candidata => <div className="per-fila" key={candidata.id}>
+          <div><strong>{candidata.nombres} {candidata.apellidos}</strong>
+            <small>{[candidata.documento, candidata.motivo].filter(Boolean).join(' · ')}</small></div>
+          <div className="cert-acciones">
+            <Link to={'/personas/' + candidata.id}>Revisar en Personas</Link>
+            {candidata.confirmable && <button type="button" className="boton-principal" disabled={ocupado}
+              onClick={() => void emitir(candidata)}>Confirmar identidad y emitir</button>}
+          </div>
+        </div>)}
+        <button type="button" className="per-secundario" disabled={ocupado} onClick={() => setRevision(null)}>Cancelar revisión</button>
+      </div>}
     </section>
     <section className="per-panel">
       <div className="per-panel-cabecera"><h3>Certificados emitidos</h3></div>
@@ -162,8 +209,12 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
             <td><div className="cert-acciones cert-acciones-consulta">
               <a href={enlace} target="_blank" rel="noopener noreferrer">Ver</a>
               <a href={enlace + '?descargar=true'} download>Descargar</a>
-              {!fila.publicadoEn && <button type="button" className="cert-accion-publicar" disabled={ocupado}
-                onClick={() => setConfirmar(fila)}><IconoInstitucional nombre="documentos" />Publicar</button>}
+              {!fila.publicadoEn && <>
+                <button type="button" className="cert-accion-publicar" disabled={ocupado || !!descarte}
+                  onClick={() => setConfirmar(fila)}><IconoInstitucional nombre="documentos" />Publicar</button>
+                <button type="button" className="per-peligro" disabled={ocupado || !!confirmar}
+                  onClick={() => { setDescarte(fila); setTextoDescarte('') }}>Descartar</button>
+              </>}
             </div></td>
           </tr>
         })}</tbody>
@@ -178,6 +229,14 @@ export function CertificadosTrabajo({ sesion }: { sesion: Sesion }) {
       <p>¿Publicar el certificado para {confirmar.nombres} {confirmar.apellidos} en Mis documentos?</p>
       <button type="button" className="boton-principal" disabled={ocupado} onClick={() => void publicar(confirmar)}>Confirmar publicación</button>
       <button type="button" className="per-secundario" disabled={ocupado} onClick={() => setConfirmar(null)}>Cancelar</button>
+    </section>}
+    {descarte && <section className="per-panel" role="group" aria-label="Confirmar descarte">
+      <p>El certificado sin publicar de {descarte.nombres} {descarte.apellidos} se conservará en el archivo privado.</p>
+      <label className="per-campo">Escribe DESCARTAR para confirmar<input value={textoDescarte}
+        onChange={e => setTextoDescarte(e.target.value)} autoComplete="off" /></label>
+      <button type="button" className="per-peligro" disabled={ocupado || textoDescarte !== 'DESCARTAR'}
+        onClick={() => void descartar(descarte)}>Descartar certificado</button>
+      <button type="button" className="per-secundario" disabled={ocupado} onClick={() => setDescarte(null)}>Cancelar</button>
     </section>}
   </>
 }

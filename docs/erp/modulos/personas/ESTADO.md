@@ -11,3 +11,15 @@
 Estados admitidos: Pendiente, En progreso, Bloqueada, Completada. La Verificación 1 cierra únicamente la definición funcional aprobada y trazable según el [estándar](../../ingenieria/ESTANDAR_VERIFICACION.md). No certifica implementación, pruebas ni cumplimiento legal/operativo para datos reales; las verificaciones 2–5 conservan sus pendientes.
 
 El incremento del 19/11/2026 aplicó decisiones funcionales posteriores a la revisión MODULA 532 (campos mínimos y roles ERP). El estado formal de Requisitos arriba corresponde a su cierre anterior; esta diferencia debe reconciliarse en MODULA sin presentar la implementación como nueva aprobación.
+
+## Eliminación de registros incorrectos
+
+| Verificación | Estado | Evidencia |
+|---|---|---|
+| Requisitos | Completada | La eliminación se solicita explícitamente al resolver las dependencias de una ficha incorrecta. Los vínculos cerrados y el historial institucional se conservan en auditoría. |
+| Análisis funcional | Completada | La regla anterior exigía que el único evento fuera el alta. La emisión agrega un evento docente y vincula un certificado. La cuenta laboral se crea de forma síncrona en Identidad y puede existir aunque no figure en la bandeja de integraciones de Personas. |
+| Arquitectura | Completada | `PersonasServicio.eliminarRegistroIncorrecto`, `PersonasRepositorio.dependenciasDeEliminacion` y el contrato `PersonasParaCuentas` mantienen la decisión bajo bloqueo de ficha. Identidad confirma la presencia de cualquier cuenta mediante `GET /api/identidad/integracion/v1/cuentas/{persona}/vinculos`. ERP V30 conserva condiciones, vínculos cerrados y eventos en `per_eliminaciones.historial`. |
+| Implementación | Completada | `PersonasModulo.tsx` envía `X-Confirmacion: ELIMINAR` con `DELETE /api/erp/v1/personas/{id}`. Se muestran las dependencias pendientes. La operación se detiene si Identidad no confirma el estado o si una restricción de integridad protege información vinculada. |
+| Verificación y pruebas | Completada en local | Chrome de escritorio con datos sintéticos confirmó el bloqueo por certificado publicado, el descarte auditado de certificados sin publicar, el retiro administrativo de una cuenta sin uso, la eliminación explícita y la conservación del historial de parentesco y apoderamiento cerrados. Pasó `ArquitecturaModularTest`. ERP V30 se aplicó al piloto tras verificar el respaldo. Despliegue pendiente de autorización. |
+
+En Cuentas de Boston Identidad, un administrador puede suspender y retirar una cuenta docente de prueba originada por una emisión, después de resolver sus certificados. `POST /api/erp/v1/administracion/cuentas/{id}/retiro-laboral` exige `RETIRAR`. Identidad vuelve a comprobar origen, suspensión, auditoría de uso y otras cuentas vinculadas. El retiro conserva la cuenta inactiva en auditoría, libera el usuario y desvincula la ficha. Las cuentas con uso, vínculos compartidos y fichas con documentación o uso institucional quedan fuera de este procedimiento.

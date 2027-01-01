@@ -288,6 +288,50 @@ public class IntegracionInstitucional {
     @Override public String toString() { return "AccesoLaboral[estado="+estado+"]"; }
   }
 
+  public boolean tieneCuentasVinculadas(UUID persona) {
+    try {
+      var solicitud=HttpRequest.newBuilder(URI.create(identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/vinculos"))
+          .timeout(Duration.ofSeconds(8)).header("Authorization","Bearer "+token()).GET().build();
+      var respuesta=http.send(solicitud,HttpResponse.BodyHandlers.ofString());
+      if (respuesta.statusCode()==200) {
+        var vinculada=json.readTree(respuesta.body()).path("vinculada");
+        if (vinculada.isBoolean()) return vinculada.asBoolean();
+      }
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+    } catch (Exception error) {
+      // Sin información concluyente, se conserva la ficha.
+    }
+    throw new org.springframework.web.server.ResponseStatusException(
+        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"No se pudieron verificar las cuentas en Identidad");
+  }
+
+  UUID personaParaRetiroLaboral(UUID cuenta) {
+    return UUID.fromString(retiroLaboral(cuenta,null).path("personaId").asText());
+  }
+
+  void retirarCuentaLaboral(UUID cuenta,UUID persona,String actor) {
+    retiroLaboral(cuenta,Map.of("personaId",persona,"actor",actor));
+  }
+
+  private com.fasterxml.jackson.databind.JsonNode retiroLaboral(UUID cuenta,Map<String,?> datos) {
+    try {
+      var solicitud=HttpRequest.newBuilder(URI.create(identidadUrl+"/api/identidad/integracion/v1/cuentas/laboral/"+cuenta+"/retiro"))
+          .timeout(Duration.ofSeconds(8)).header("Authorization","Bearer "+token());
+      if (datos==null) solicitud.GET();
+      else solicitud.header("Content-Type","application/json")
+          .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(datos)));
+      var respuesta=http.send(solicitud.build(),HttpResponse.BodyHandlers.ofString());
+      if (respuesta.statusCode()==200) return json.readTree(respuesta.body());
+      if (respuesta.statusCode()==409) throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.CONFLICT,"Solo se puede retirar una cuenta laboral suspendida, sin uso y sin otras cuentas vinculadas");
+    } catch (org.springframework.web.server.ResponseStatusException error) { throw error; }
+    catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+    catch (Exception error) { /* La respuesta de Identidad se mantiene privada. */ }
+    throw new org.springframework.web.server.ResponseStatusException(
+        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Identidad no confirmó el retiro de la cuenta");
+  }
+
   public AccesoLaboral cuentaLaboral(UUID persona,String dni,String nombres,String apellidos,boolean crear) {
     try {
       var solicitud=HttpRequest.newBuilder(URI.create(identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/DOCENTE/laboral"))

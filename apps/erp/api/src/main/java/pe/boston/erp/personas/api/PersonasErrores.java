@@ -35,6 +35,11 @@ public class PersonasErrores {
   public ResponseEntity<Map<String,String>> conflicto(PersonasServicio.Conflicto e) {
     return error(HttpStatus.CONFLICT,"CONFLICTO",e.getMessage());
   }
+  @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+  public ResponseEntity<Map<String,String>> indisponible(org.springframework.web.server.ResponseStatusException e) {
+    return ResponseEntity.status(e.getStatusCode()).body(Map.of("codigo","OPERACION_PENDIENTE",
+      "mensaje",e.getReason()==null?"No se pudo completar la operación":e.getReason()));
+  }
   @ExceptionHandler(DataIntegrityViolationException.class)
   public ResponseEntity<Map<String,String>> conflictoIntegridad() {
     return error(HttpStatus.CONFLICT,"CONFLICTO","La operación contradice un registro o vigencia existente");

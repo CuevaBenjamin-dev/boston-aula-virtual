@@ -9,15 +9,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pe.boston.erp.personas.api.PersonaDto.*;
 import pe.boston.erp.personas.PersonasParaMatriculas;
+import pe.boston.erp.personas.PersonasParaCuentas;
 import pe.boston.erp.personas.domain.ReglasPersonas;
 import pe.boston.erp.personas.infrastructure.PersonasRepositorio;
+import pe.boston.erp.plataforma.IntegracionInstitucional;
 
 @Service
-public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.personas.PersonasParaAsignaciones {
+public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.personas.PersonasParaAsignaciones, PersonasParaCuentas {
   private final PersonasRepositorio repositorio;
   private final AutorizacionPersonas permisos;
-  public PersonasServicio(PersonasRepositorio repositorio, AutorizacionPersonas permisos) {
-    this.repositorio=repositorio; this.permisos=permisos;
+  private final IntegracionInstitucional integracion;
+  public PersonasServicio(PersonasRepositorio repositorio, AutorizacionPersonas permisos,IntegracionInstitucional integracion) {
+    this.repositorio=repositorio; this.permisos=permisos; this.integracion=integracion;
   }
 
   private static void existe(boolean valor, String mensaje) {
@@ -25,14 +28,24 @@ public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.p
   }
 
   @Transactional
-  public void eliminarRegistroIncorrecto(UUID id, Authentication autenticacion) {
+  public void eliminarRegistroIncorrecto(UUID id,String confirmacion, Authentication autenticacion) {
     var actor = permisos.actor(autenticacion);
     permisos.eliminarRegistroIncorrecto(actor);
+    if (!"ELIMINAR".equals(confirmacion)) throw new IllegalArgumentException("Escribe ELIMINAR para confirmar.");
     existe(repositorio.existe(id), "Persona no encontrada");
     repositorio.bloquear(id);
-    if (!repositorio.eliminablePorError(id))
-      throw new Conflicto("Solo se puede eliminar una persona recién registrada, sin matrículas, vínculos, asignaciones ni cambios posteriores.");
+    var dependencias=repositorio.dependenciasDeEliminacion(id);
+    if (!dependencias.isEmpty()) throw new Conflicto("Resuelve las dependencias antes de eliminar: "+String.join(", ",dependencias)+".");
+    if (integracion.tieneCuentasVinculadas(id))
+      throw new Conflicto("La ficha tiene una cuenta vinculada en Identidad. Un administrador debe resolverla antes de eliminar.");
     repositorio.eliminarRegistroIncorrecto(id, actor.sub());
+  }
+
+  @Override @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public boolean admiteRetiroLaboral(UUID persona) {
+    if (!repositorio.existe(persona)) return false;
+    repositorio.bloquear(persona);
+    return repositorio.dependenciasDeEliminacion(persona).isEmpty() && repositorio.soloCondicionesLaborales(persona);
   }
 
   private void validarDocumento(DocumentoEntrada d) {

@@ -40,6 +40,14 @@ ERP y Aula sirvieron los mismos recursos web que sus imágenes publicadas. Se co
 
 En Chrome de escritorio, Coordinación abrió el formulario y la bandeja de Certificados de trabajo, consultó el conteo de solicitudes familiares y recibió HTTP 403 al consultar Roles y permisos. Recursos Humanos tiene nueve módulos. `rrhhboston` se creará por el formulario administrativo cuando se disponga de su clave. La comprobación autenticada de Administración y de Mis documentos con una cuenta docente de producción quedó pendiente de disponer de esas sesiones. La emisión, publicación, gestión de cuentas y cambio de permisos se validaron en el piloto. No se generaron certificados ni cuentas de prueba en producción.
 
+### Conciliación de identidad y descarte
+
+`CertificadosTrabajo.persona` prioriza el DNI vigente. Las fichas de origen familiar pueden contener todos los nombres y apellidos en un solo campo. Al coincidir el nombre declarado, la emisión utiliza los nombres oficiales en dos líneas del PDF y conserva la ficha original. Si el DNI vigente coincide pero el nombre difiere, `POST /api/erp/v1/documentos/certificados-trabajo` devuelve HTTP 409 con la ficha candidata. `CertificadosTrabajo.tsx` permite confirmar su identidad y el servidor revalida el UUID, el DNI y los datos presentados. Un DNI diferente o histórico se revisa en Personas. Cuando no existe candidato se crea una ficha. La condición Docente se añade si hace falta y se reutiliza el alta laboral existente en Identidad.
+
+ERP V30 permite archivar un certificado sin publicar mediante `POST /api/erp/v1/documentos/certificados-trabajo/{id}/descartar`, con confirmación `DESCARTAR`. Se registra el operador y la fecha, se libera la referencia a la ficha y se conservan el PDF y la evidencia de emisión en el almacenamiento privado. Los certificados publicados conservan su vínculo y siguen bloqueando la eliminación.
+
+La comprobación focalizada en Chrome de escritorio utilizó una ficha sintética con nombre declarado y sin condición vigente. Verificó su reutilización, la condición Docente, el PDF emitido, la confirmación de una discrepancia de escritura y la reutilización de una sola cuenta con su contraseña intacta. Se compilaron ERP API, ERP Web e Identidad. El piloto quedó disponible en `http://127.0.0.1:18189`. Pendiente de autorización para producción.
+
 ## Plan Lector 2027
 
 Implementación y comprobación local focalizada completadas, con aprobación manual del propietario. El ERP resuelve la asignación por matrícula de 2026. Los tres componentes están activos en producción en `467d2b3`, con el artefacto corregido de Aula API, nueve PDF privados y rechazo de consultas anónimas. Se verificaron tarjeta, apertura y descarga del PDF de tercero de Secundaria con una sesión estudiantil de producción. [Integración, carga y comprobaciones](../../../aula/README.md#despliegue-de-plan-lector-2027).

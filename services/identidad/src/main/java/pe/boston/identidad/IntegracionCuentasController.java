@@ -133,6 +133,49 @@ public class IntegracionCuentasController {
   }
 
   public record CuentaLaboral(String dni,String nombres,String apellidos,boolean crear) {}
+  public record RetiroLaboral(UUID personaId,String actor) {}
+
+  @GetMapping("/laboral/{cuentaId}/retiro")
+  public Map<String,UUID> revisarRetiroLaboral(@PathVariable UUID cuentaId) {
+    return Map.of("personaId",referenciaParaRetiro(cuentaId));
+  }
+
+  @PutMapping("/laboral/{cuentaId}/retiro") @Transactional
+  public Map<String,String> retirarLaboral(@PathVariable UUID cuentaId,@RequestBody RetiroLaboral datos) {
+    var bloqueada=jdbc.queryForList("SELECT usuario FROM cuentas WHERE id=? FOR UPDATE",cuentaId);
+    UUID persona=referenciaParaRetiro(cuentaId);
+    if (!persona.equals(datos.personaId()) || datos.actor()==null || datos.actor().isBlank())
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La cuenta debe volver a revisarse");
+    String usuario=(String)bloqueada.getFirst().get("usuario");
+    temporales.revocar(cuentaId,usuario);
+    jdbc.update("""
+      UPDATE cuentas SET usuario='retirada.'||id,referencia_erp=NULL,sesion_version=sesion_version+1 WHERE id=?
+      """,cuentaId);
+    temporales.auditar(cuentaId,"CUENTA_DOCENTE_LABORAL_RETIRADA",datos.actor()+" / ERP "+persona);
+    return Map.of("estado","CONFIRMADA");
+  }
+
+  private UUID referenciaParaRetiro(UUID cuentaId) {
+    return jdbc.queryForList("""
+      SELECT c.referencia_erp FROM cuentas c
+      WHERE c.id=? AND c.tipo='DOCENTE' AND c.origen_laboral AND c.referencia_erp IS NOT NULL
+        AND NOT c.activo AND c.bloqueo_administrativo
+        AND NOT EXISTS (SELECT 1 FROM cuentas otra WHERE otra.referencia_erp=c.referencia_erp AND otra.id<>c.id)
+        AND EXISTS (SELECT 1 FROM auditoria_seguridad a WHERE a.cuenta_id=c.id AND a.accion='CUENTA_DOCENTE_LABORAL_CREADA')
+        AND NOT EXISTS (SELECT 1 FROM auditoria_seguridad a WHERE a.cuenta_id=c.id
+          AND a.accion NOT IN ('CUENTA_DOCENTE_LABORAL_CREADA','CUENTA_SUSPENDIDA'))
+      """,UUID.class,cuentaId).stream().findFirst().orElseThrow(() ->
+        new ResponseStatusException(HttpStatus.CONFLICT,"Solo se puede retirar una cuenta laboral suspendida, sin uso y sin otras cuentas vinculadas"));
+  }
+
+  @GetMapping("/{personaId}/vinculos")
+  public org.springframework.http.ResponseEntity<Map<String,Boolean>> vinculos(@PathVariable UUID personaId) {
+    boolean vinculada=Boolean.TRUE.equals(jdbc.queryForObject("""
+        SELECT EXISTS (SELECT 1 FROM cuentas WHERE referencia_erp=?)
+        """,Boolean.class,personaId));
+    return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+        .body(Map.of("vinculada",vinculada));
+  }
 
   @PutMapping("/{personaId}/DOCENTE/laboral")
   @Transactional
