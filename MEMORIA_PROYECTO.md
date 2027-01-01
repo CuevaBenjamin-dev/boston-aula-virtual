@@ -2,7 +2,7 @@
 
 ## Certificados de trabajo y roles del ERP
 
-El piloto local integra el certificado laboral con Personas, Identidad y Mis documentos del docente. La emisión conserva el PDF privado y publicar habilita el acceso por titular. ERP V27 agrega la matriz de módulos, V28 el registro laboral y V29 permite la ficha docente de origen laboral sin teléfono. Identidad V12 agrega Recursos Humanos y distingue las altas docentes laborales de la proyección académica. Pasó la comprobación integral de escritorio con datos sintéticos. La contraseña inicial de `rrhhboston` se ingresa en la pantalla administrativa. [Diseño, operación y validación](docs/erp/modulos/documentos/ESTADO.md#certificados-de-trabajo-y-permisos).
+Activo en producción desde el 01/01/2027 con la revisión `53d39f9`. Certificados de trabajo integra Personas, Identidad y Mis documentos del docente. La emisión conserva el PDF privado y publicar habilita el acceso por titular. Se aplicaron ERP V27–V29 e Identidad V12 tras verificar el respaldo. Se cotejaron los seis recursos privados y la configuración operativa de Aula API. Quedó habilitada el alta administrativa de `rrhhboston` con la clave que proporcione el propietario. [Diseño, despliegue y comprobaciones](docs/erp/modulos/documentos/ESTADO.md#activación-en-producción).
 
 ## Plan Lector 2027
 

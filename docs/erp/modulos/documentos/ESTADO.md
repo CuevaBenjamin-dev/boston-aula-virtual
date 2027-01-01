@@ -8,6 +8,7 @@
 | Arquitectura | Completada | ERP V27–V29, Identidad V12. Los tres servicios conservan sus bases independientes. |
 | Implementación | Completada | Certificados de trabajo en Documentos, Roles y permisos en Administración y Mis documentos del docente. |
 | Verificación local | Completada | Flujo integral en Chrome de escritorio con datos sintéticos. |
+| Activación en producción | Completada | Revisión `53d39f9`, cinco imágenes activas, migraciones verificadas y seis recursos privados. |
 
 `CertificadosTrabajo.emitir` concilia el DNI y el nombre antes de crear o reutilizar la ficha. Incorpora la condición docente y guarda una sola versión del PDF, con huella y autor de emisión. V29 adapta el validador de Personas para admitir la ausencia de teléfono en la condición docente de origen laboral. `publicar` verifica la integridad y habilita el acceso a esa misma copia. La cuenta se verifica en Identidad después de confirmar la ficha y el certificado. Si Identidad no responde, se puede repetir la comprobación sin emitir otro PDF.
 
@@ -17,9 +18,27 @@ El modelo saneado está en `apps/erp/api/src/main/resources/documentos/trabajo/b
 
 `PermisosModulos` aplica la matriz persistida a las API. El ERP Web consulta los permisos de las sesiones visibles cada cinco segundos. La administración de cuentas y de roles está reservada a Administrador y sus rutas son independientes de la matriz. Los permisos operativos existentes de Dirección y Coordinación se precargan. Recursos Humanos comienza con los nueve módulos solicitados. La contraseña de `rrhhboston` se introduce en Administración de cuentas, en el formulario de alta de Recursos Humanos.
 
-Identidad conserva las cuentas existentes y entrega credenciales únicamente cuando crea una cuenta docente. La contraseña inicial solicitada se deriva de datos identificativos, se almacena con el codificador existente y admite cambio voluntario. La espera por cinco intentos fallidos se aplica a docentes durante cinco minutos. Antes de autorizar el uso real, conviene confirmar el riesgo de la fórmula inicial por su previsibilidad. El piloto usa datos sintéticos.
+Identidad conserva las cuentas existentes y entrega credenciales únicamente cuando crea una cuenta docente. La contraseña inicial se deriva de datos identificativos, se almacena con el codificador existente y admite cambio voluntario. El propietario aprobó su uso sin cambio obligatorio. La espera por cinco intentos fallidos se aplica a docentes durante cinco minutos.
 
 El piloto aplicó ERP V27–V29 e Identidad V12. Compilaron ERP API, ERP Web, Identidad, Aula API y Aula Web. La comprobación integral verificó emisión y alta docente, dos firmantes y periodos de uno y dos años, filtros combinados, reutilización del nombre oficial pese a una diferencia ortográfica, una sola ficha y una sola cuenta con la misma huella de contraseña tras la segunda emisión, publicación y descarga byte a byte, rechazo anónimo y a otro docente, y revocación y restitución del módulo Documentos en una sesión de Recursos Humanos ya abierta. La creación de `rrhhboston` queda pendiente del valor privado del propietario.
+
+### Activación en producción
+
+El propietario aprobó las interfaces, el funcionamiento y la política de contraseña docente. El 01/01/2027 se publicó en GHCR la revisión `53d39f9c5c2526cc0b1ca2c75eaa6704bec8ca87` a partir del piloto validado. Se cotejaron los JAR de los tres servicios con el repositorio, incluidos sus archivos de configuración y migraciones. Aula API contiene `api-aula-boston` y el cliente `aula-bff`. El desplegador comprobó el mismo conjunto de variables operativas de Aula API antes y después del corte.
+
+Se comparó el historial efectivo de las tres bases. El desplegador verificó el respaldo `/opt/sistema-bbs/privado/respaldos/20270101T015712Z` y Flyway aplicó ERP V27, V28 y V29 e Identidad V12. Aula conservó V30. Se verificaron por SHA-256 los seis recursos de SeaweedFS y se rechazó la lectura anónima de cada uno. La limpieza automática buscó los temporales en el directorio de despliegue. Se retiraron de la carpeta privada de transferencia tras confirmar el corte.
+
+| Componente | Digest activo |
+|---|---|
+| Identidad | `sha256:f9fa442615d0bf13b5505f669f6207eec104cd1765744a401e7035a08614c1c3` |
+| ERP API | `sha256:438c08d2a4ada6abdd90d9f11baca7458bee7cbc5f06e55c52b82b8d77d63708` |
+| ERP Web | `sha256:9409cdf202357397aa7958893bf25a0c88ab9887d9dbbdac603b1a4cf82b1cfe` |
+| Aula API | `sha256:b6f8054318f57114efc0e2addec27fb5be926ce0f3cf43d9bb9ceafdffaeb4f3` |
+| Aula Web | `sha256:a92b8503dacffbaf494b3c3c95d501a44ef4b59c2029783f86d24f0735dc7c8c` |
+
+ERP y Aula sirvieron los mismos recursos web que sus imágenes publicadas. Se comprobaron los dos inicios OAuth con los clientes y las URL de retorno correctos, el formulario de Identidad y la disponibilidad del registro familiar. Los endpoints de certificados laborales, Plan Lector, roles y cuentas rechazaron el acceso sin sesión.
+
+En Chrome de escritorio, Coordinación abrió el formulario y la bandeja de Certificados de trabajo, consultó el conteo de solicitudes familiares y recibió HTTP 403 al consultar Roles y permisos. Recursos Humanos tiene nueve módulos. `rrhhboston` se creará por el formulario administrativo cuando se disponga de su clave. La comprobación autenticada de Administración y de Mis documentos con una cuenta docente de producción quedó pendiente de disponer de esas sesiones. La emisión, publicación, gestión de cuentas y cambio de permisos se validaron en el piloto. No se generaron certificados ni cuentas de prueba en producción.
 
 ## Plan Lector 2027
 
