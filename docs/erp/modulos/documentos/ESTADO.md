@@ -46,7 +46,7 @@ En Chrome de escritorio, Coordinación abrió el formulario y la bandeja de Cert
 
 ERP V30 permite archivar un certificado sin publicar mediante `POST /api/erp/v1/documentos/certificados-trabajo/{id}/descartar`, con confirmación `DESCARTAR`. Se registra el operador y la fecha, se libera la referencia a la ficha y se conservan el PDF y la evidencia de emisión en el almacenamiento privado. Los certificados publicados conservan su vínculo y siguen bloqueando la eliminación.
 
-La comprobación focalizada en Chrome de escritorio utilizó una ficha sintética con nombre declarado y sin condición vigente. Verificó su reutilización, la condición Docente, el PDF emitido, la confirmación de una discrepancia de escritura y la reutilización de una sola cuenta con su contraseña intacta. Se compilaron ERP API, ERP Web e Identidad. El piloto quedó disponible en `http://127.0.0.1:18189`. Pendiente de autorización para producción.
+La comprobación focalizada en Chrome de escritorio utilizó una ficha sintética con nombre declarado y sin condición vigente. Verificó su reutilización, la condición Docente, el PDF, la confirmación de una discrepancia y la conservación de la contraseña. El propietario aprobó ambos recorridos en el ERP local. El 01/01/2027 se desplegaron ERP API, ERP Web e Identidad con `1b3950c` y ERP V30. Se cotejó el archivo web servido con GHCR y las API laborales rechazaron el acceso anónimo. [Evidencia del corte](../../../operacion/PRODUCCION.md#despliegue-de-personas-y-certificados-de-trabajo-v30).
 
 ## Plan Lector 2027
 

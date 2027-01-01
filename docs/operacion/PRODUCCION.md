@@ -68,3 +68,15 @@ Si el diagnóstico devuelve `HASH_REPETIDO`, identificar el original exacto por 
 ### Despliegue de registro familiar 2026 y apoderamientos
 
 La opción `siagie` del workflow `produccion.yaml` selecciona `identidad`, `api-erp`, `erp-web` y `frontend`. El despliegue consolidado pasa `migraciones=false` porque ambos cambios usan el esquema existente. En el VPS, `desplegar.sh` coteja Flyway antes de activar los contenedores y exige respaldo previo cuando hay migraciones nuevas autorizadas. El cambio de imágenes reutiliza los volúmenes y la configuración vigentes. Para verificar el corte, cotejar el manifiesto de GHCR con `version.env`, las imágenes de los contenedores activos y los recursos web públicos. Comprobar la salud institucional y que las rutas privadas rechazan el acceso anónimo. [Alcance y resultados](../erp/modulos/documentos/MEMORIA_TECNICA_SIAGIE.md#registro-familiar-y-apoderamiento-institucional).
+
+### Despliegue de Personas y Certificados de trabajo V30
+
+El 01/01/2027 a las 21:17 UTC el procedimiento habitual validó la revisión `1b3950c3181623d55efd617b2d2dc4327f53040b`. El propietario autorizó el corte tras la revisión manual de los dos recorridos en escritorio. La publicación en GHCR reutilizó las capas compiladas del piloto y se limitó a tres componentes. Se ejecutó `/opt/sistema-bbs/desplegar.sh yes` con el manifiesto de la revisión. El script detectó únicamente `V30__retiro_registros_erroneos.sql` en ERP y verificó el respaldo privado `/opt/sistema-bbs/privado/respaldos/20270101T211459Z` antes de activar las imágenes. El respaldo pausó temporalmente BBS y reanudó los servicios. Identidad conservó las migraciones hasta V12 y Aula conservó sus imágenes.
+
+| Componente | Digest del manifiesto aplicado |
+|---|---|
+| Identidad | `sha256:41e99e2cfecd657f306d64c682e9b96d9f89a215fd7e30d9558b995ed03fddbe` |
+| ERP API | `sha256:c53ecd232b1f2e247a3afc5c9c04b525e888ea193991420658f3eb4f3b3d9728` |
+| ERP Web | `sha256:ce105b4bb38fb2fb28c1ca26c0c8156a303b3b76dcbe084b358a73a44457d87d` |
+
+El desplegador confirmó los tres contenedores saludables. Se cotejaron en GHCR los digests y, en ambos JAR, la configuración propia y los archivos de Flyway. El ERP público sirvió `/assets/index-PE8bHIJx.js` idéntico a la imagen publicada. Documentos, el inicio de sesión y el registro familiar respondieron por HTTPS. Personas, certificados laborales y administración de cuentas devolvieron HTTP 401 sin sesión. El cotejo funcional autenticado en producción requiere una sesión de Dirección o Coordinación. Las comprobaciones efectuadas no emitieron certificados ni eliminaron fichas o cuentas.
