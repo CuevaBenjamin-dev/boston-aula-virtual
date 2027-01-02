@@ -54,6 +54,9 @@ public class IntegracionInstitucional {
   public void ejecutar() {
     try {
       temporales.entrySet().removeIf(fila -> fila.getValue().vence().isBefore(Instant.now()));
+      for (UUID persona:db.queryForList("""
+          SELECT persona_id FROM per_eliminaciones WHERE retirar_identidad ORDER BY ocurrido_en LIMIT 5
+          """,UUID.class)) completarRetiroIdentidad(persona);
       reconciliar();
       db.update("UPDATE erp_solicitudes_externas SET estado='ERROR',motivo='Entrega interrumpida; se reintentará',actualizado_en=now() WHERE estado='PROCESANDO' AND actualizado_en<now()-interval '2 minutes'");
       for (int n=0;n<60;n++) {
@@ -288,22 +291,45 @@ public class IntegracionInstitucional {
     @Override public String toString() { return "AccesoLaboral[estado="+estado+"]"; }
   }
 
-  public boolean tieneCuentasVinculadas(UUID persona) {
+  public void validarRetiroIdentidad(UUID persona) {
     try {
-      var solicitud=HttpRequest.newBuilder(URI.create(identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/vinculos"))
-          .timeout(Duration.ofSeconds(8)).header("Authorization","Bearer "+token()).GET().build();
+      var solicitud=HttpRequest.newBuilder(URI.create(rutaRetiroErp(persona)))
+        .timeout(Duration.ofSeconds(5)).header("Authorization","Bearer "+token()).GET().build();
       var respuesta=http.send(solicitud,HttpResponse.BodyHandlers.ofString());
       if (respuesta.statusCode()==200) {
-        var vinculada=json.readTree(respuesta.body()).path("vinculada");
-        if (vinculada.isBoolean()) return vinculada.asBoolean();
+        var admision=json.readTree(respuesta.body()).path("admitido");
+        if (admision.isBoolean()) {
+          if (admision.asBoolean()) return;
+          throw new org.springframework.web.server.ResponseStatusException(
+              org.springframework.http.HttpStatus.CONFLICT,"La ficha tiene una cuenta con privilegios institucionales");
+        }
       }
+    } catch (org.springframework.web.server.ResponseStatusException error) { throw error; }
+    catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+    catch (Exception error) { /* Sin verificación se conserva la ficha. */ }
+    throw new org.springframework.web.server.ResponseStatusException(
+        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"No se pudo verificar la cuenta vinculada");
+  }
+
+  public boolean completarRetiroIdentidad(UUID persona) {
+    var actores=db.queryForList("""
+      SELECT actor_sub FROM per_eliminaciones WHERE persona_id=? AND retirar_identidad
+      """,String.class,persona);
+    if (actores.isEmpty()) return true;
+    try {
+      enviar(rutaRetiroErp(persona), Map.of("actor",actores.getFirst()),persona);
+      db.update("UPDATE per_eliminaciones SET retirar_identidad=false WHERE persona_id=?",persona);
+      return true;
     } catch (InterruptedException error) {
       Thread.currentThread().interrupt();
     } catch (Exception error) {
-      // Sin información concluyente, se conserva la ficha.
+      org.slf4j.LoggerFactory.getLogger(getClass()).warn("Retiro de Identidad pendiente para ficha {}",persona);
     }
-    throw new org.springframework.web.server.ResponseStatusException(
-        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"No se pudieron verificar las cuentas en Identidad");
+    return false;
+  }
+
+  private String rutaRetiroErp(UUID persona) {
+    return identidadUrl+"/api/identidad/integracion/v1/cuentas/"+persona+"/retiro-erp";
   }
 
   UUID personaParaRetiroLaboral(UUID cuenta) {

@@ -9,8 +9,26 @@ export const menu: Record<Perfil['tipo'], ItemMenu[]> = {
   ADMINISTRADOR:[['/','Inicio'],['/usuarios','Usuarios y accesos'],['/historial','Historial académico'],['/modulos','Módulos del aula'],['/clases','Control de clases virtuales'],['/grabaciones','Grabaciones'],['/notificaciones','Bandeja de mensajes'],['/cuenta','Mi cuenta']]
 };
 
+const adicionales: ItemMenu[] = [
+  ['/cursos','Mis cursos'],['/materiales','Mis materiales'],['/tareas','Tareas y evaluaciones'],
+  ['/clases','Clases virtuales'],['/grabaciones','Grabaciones'],['/asistencia','Asistencia'],
+  ['/notificaciones','Bandeja de mensajes'],
+];
+
+export function moduloDeRuta(path: string): string | undefined {
+  const raiz=path.split('/')[1];
+  if (!raiz) return 'inicio';
+  if (raiz==='plan-lector') return 'documentos';
+  if (['cursos','materiales','tareas','notas'].includes(raiz)) return 'academico';
+  if (['documentos','cuenta','clases','grabaciones','asistencia','notificaciones'].includes(raiz)) return raiz;
+}
+
 export function menuVisible(perfil: Perfil, modulos?: {clasesYGrabaciones:boolean}, developer=false): ItemMenu[] {
-  const items=menu[perfil.tipo].filter(([,label])=>modulos?.clasesYGrabaciones!==false||!['Clases virtuales','Grabaciones','Control de clases virtuales'].includes(label));
+  const entradas=perfil.modulosAula
+    ? [...menu[perfil.tipo].filter(([ruta])=>ruta!=='/plan-lector'),...adicionales].filter(([ruta])=>
+        perfil.modulosAula?.includes(moduloDeRuta(ruta) ?? ''))
+    : menu[perfil.tipo];
+  const items=entradas.filter(([,label])=>modulos?.clasesYGrabaciones!==false||!['Clases virtuales','Grabaciones','Control de clases virtuales'].includes(label));
   if(perfil.tipo==='ADMINISTRADOR'&&perfil.developer&&developer)items.push(['/almacenamiento','Almacenamiento'],['/integraciones','Integraciones'],['/seguridad','Seguridad y auditoría'],['/estado','Estado del sistema']);
   return items;
 }
@@ -20,7 +38,7 @@ export function tituloRuta(path: string, tipo: Perfil['tipo']): string {
   if(path.startsWith('/clases/'))return 'Clase virtual';
   if(path.startsWith('/tareas/'))return 'Tarea';
   if(path.startsWith('/notas/'))return 'Nota';
-  return menu[tipo].find(([ruta])=>ruta===path)?.[1]||'Aula Virtual';
+  return [...menu[tipo],...adicionales].find(([ruta])=>ruta===path)?.[1]||'Aula Virtual';
 }
 
 export type RutaAplicacion =

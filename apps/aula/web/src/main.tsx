@@ -14,7 +14,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { api, type NotificacionClase, type Perfil } from "./api";
-import { menuVisible, rutasAplicacion, tituloRuta } from "./app/navegacion";
+import { menuVisible, moduloDeRuta, rutasAplicacion, tituloRuta } from "./app/navegacion";
 import { PageHeadingContext, type HeadingMeta } from "./PageHeading";
 import DocumentosEstudiante from "./pages/DocumentosEstudiante";
 import PlanLectorEstudiante from "./pages/PlanLectorEstudiante";
@@ -162,6 +162,7 @@ function Shell() {
     error,
   } = useQuery<Perfil>({
     queryKey: ["sesion"],
+    refetchInterval: 5000,
     queryFn: async () => {
       const r = await fetch("/api/sesion", { credentials: "same-origin" });
       if (!r.ok) throw new Error("sin sesión");
@@ -182,13 +183,13 @@ function Shell() {
   const { data: avisos = [] } = useQuery<NotificacionClase[]>({
     queryKey: ["notificaciones"],
     queryFn: () => api("/notificaciones"),
-    enabled: !!perfil && !accesoDocumental,
+    enabled: !!perfil && (!accesoDocumental || !!perfil.modulosAula?.includes("notificaciones")),
     refetchInterval: 30000,
   });
   const { data: mensajes = [] } = useQuery<Array<{ leida_en: string | null }>>({
     queryKey: ["mensajes", "recibidos"],
     queryFn: () => api("/mensajes?carpeta=recibidos"),
-    enabled: !!perfil && !accesoDocumental,
+    enabled: !!perfil && (!accesoDocumental || !!perfil.modulosAula?.includes("notificaciones")),
     refetchInterval: 30000,
   });
   const { data: cuenta } = useQuery<{
@@ -197,7 +198,7 @@ function Shell() {
   }>({
     queryKey: ["perfil-aula"],
     queryFn: () => api("/perfil"),
-    enabled: !!perfil,
+    enabled: !!perfil && (!accesoDocumental || !!perfil.modulosAula?.includes("cuenta")),
   });
   const [developer, setDeveloper] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -245,6 +246,7 @@ function Shell() {
   const notificacionesPendientes = avisos.filter((a) => !a.leida_en).length;
   const mensajesPendientes = mensajes.filter((m) => !m.leida_en).length;
   const pendientes = notificacionesPendientes + mensajesPendientes;
+  const habilita = (modulo: string) => !accesoDocumental || !!perfil.modulosAula?.includes(modulo);
   const items = menuVisible(perfil, modulos, developer);
   const inicio = location.pathname === "/";
   const pageHeading = heading?.path === location.pathname ? heading : null;
@@ -412,7 +414,7 @@ function Shell() {
                   </Link>
                 </>
               )}
-              <Link to="/cuenta" className="avatar" aria-label="Mi cuenta">
+              {habilita("cuenta") && <Link to="/cuenta" className="avatar" aria-label="Mi cuenta">
                 {cuenta?.fotoActualizada ? (
                   <img
                     src={
@@ -424,7 +426,7 @@ function Shell() {
                 ) : (
                   perfil.usuario[0].toUpperCase()
                 )}
-              </Link>
+              </Link>}
             </div>
           </header>
           <div
@@ -443,32 +445,21 @@ function Shell() {
               <Routes>
                 {accesoDocumental ? (
                   <>
-                    <Route
-                      index
-                      element={
-                        docente ? <InicioDocente /> : <Inicio
-                          perfil={perfil}
-                          clasesHabilitadas={false}
-                          accesoAcademico={false}
-                        />
-                      }
-                    />
-                    <Route
-                      path="/documentos"
-                      element={
-                        docente ? <DocumentosLaborales usuario={perfil.usuario} />
-                          : <DocumentosEstudiante usuario={perfil.usuario} />
-                      }
-                    />
-                    {estudiante && <Route
-                      path="/plan-lector"
-                      element={<PlanLectorEstudiante usuario={perfil.usuario} />}
-                    />}
-                    <Route
-                      path="/cuenta"
-                      element={<Operacion perfil={perfil} pagina="cuenta" />}
-                    />
-                    <Route path="*" element={<Navigate to="/" replace />} />
+                    {habilita("inicio") && <Route index element={docente ? <InicioDocente /> :
+                      <Inicio perfil={perfil} clasesHabilitadas={false} accesoAcademico={false} />} />}
+                    {habilita("documentos") && <Route path="/documentos" element={docente
+                      ? <DocumentosLaborales usuario={perfil.usuario} />
+                      : <><p><Link to="/plan-lector">Plan Lector 2027</Link></p><DocumentosEstudiante usuario={perfil.usuario} /></>} />}
+                    {estudiante && habilita("documentos") && <Route path="/plan-lector"
+                      element={<PlanLectorEstudiante usuario={perfil.usuario} />} />}
+                    {habilita("cuenta") && <Route path="/cuenta" element={<Operacion perfil={perfil} pagina="cuenta" />} />}
+                    {[...["cursos", "materiales", "tareas", "notas", "clases", "grabaciones", "asistencia", "notificaciones"]
+                        .map(pagina => ({ path: "/" + pagina, pagina })),
+                      ...["/cursos/:cursoId", "/tareas/:tareaId", "/notas/:notaId", "/clases/:claseId"]
+                        .map(path => ({ path, pagina: undefined }))]
+                      .filter(({path}) => habilita(moduloDeRuta(path) ?? ""))
+                      .map(({path,pagina}) => <Route key={path} path={path} element={<Academico perfil={perfil} pagina={pagina} />} />)}
+                    <Route path="*" element={items.length ? <Navigate to={items[0][0]} replace /> : <p role="status">Sin módulos habilitados.</p>} />
                   </>
                 ) : (
                   rutasAplicacion.map((ruta) => (

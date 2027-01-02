@@ -44,13 +44,19 @@ public class PersonasRepositorio {
       """,Boolean.class,id));
   }
 
-  public List<String> dependenciasDeEliminacion(UUID id) {
+  public boolean eliminacionRegistrada(UUID id) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT FROM per_eliminaciones WHERE persona_id=?)",Boolean.class,id));
+  }
+
+  public List<String> dependenciasDeEliminacion(UUID id) { return dependenciasDeEliminacion(id,false); }
+
+  public List<String> dependenciasDeEliminacion(UUID id,boolean retiroCoordinado) {
     jdbc.query("""
       SELECT id FROM erp_solicitudes_externas
       WHERE entidad_tipo IN ('PERSONA','PERFIL','SIAGIE_CUENTA') AND entidad_id=? FOR UPDATE
       """,r -> {},id);
     return jdbc.queryForList("""
-      WITH ficha AS (SELECT CAST(? AS uuid) id)
+      WITH ficha AS (SELECT CAST(? AS uuid) id, CAST(? AS boolean) retiro)
       SELECT dependencia FROM ficha CROSS JOIN LATERAL (
         SELECT 'parentescos vigentes o pendientes de cierre' AS dependencia WHERE EXISTS (
           SELECT 1 FROM per_parentescos WHERE (estudiante_id=ficha.id OR familiar_id=ficha.id)
@@ -80,15 +86,15 @@ public class PersonasRepositorio {
           OR EXISTS (SELECT 1 FROM ast_salidas WHERE persona_id=ficha.id)
         UNION ALL SELECT 'integraciones institucionales procesadas o en curso' WHERE EXISTS (
           SELECT 1 FROM erp_solicitudes_externas WHERE entidad_tipo IN ('PERSONA','PERFIL','SIAGIE_CUENTA')
-            AND entidad_id=ficha.id AND estado<>'PENDIENTE_NO_CONECTADO')
+            AND entidad_id=ficha.id AND (estado='PROCESANDO' OR (NOT ficha.retiro AND estado<>'PENDIENTE_NO_CONECTADO')))
       ) AS dependencias
-      """,String.class,id);
+      """,String.class,id,retiroCoordinado);
   }
 
   public void eliminarRegistroIncorrecto(UUID id, String actor) {
     jdbc.update("""
-      INSERT INTO per_eliminaciones(persona_id,actor_sub,historial)
-      SELECT ?,?,jsonb_build_object(
+      INSERT INTO per_eliminaciones(persona_id,actor_sub,retirar_identidad,historial)
+      SELECT ?,?,true,jsonb_build_object(
         'parentescos',coalesce((SELECT jsonb_agg(to_jsonb(v)) FROM per_parentescos v
           WHERE (estudiante_id=? OR familiar_id=?) AND vigente_hasta<=now()),'[]'::jsonb),
         'apoderamientos',coalesce((SELECT jsonb_agg(to_jsonb(v)) FROM per_apoderamientos v
@@ -100,7 +106,7 @@ public class PersonasRepositorio {
     jdbc.update("DELETE FROM per_apoderamientos WHERE (estudiante_id=? OR apoderado_id=?) AND vigente_hasta<=now()",id,id);
     jdbc.update("""
       DELETE FROM erp_solicitudes_externas WHERE entidad_tipo IN ('PERSONA','PERFIL','SIAGIE_CUENTA') AND entidad_id=?
-        AND estado='PENDIENTE_NO_CONECTADO'
+        AND estado IN ('PENDIENTE_NO_CONECTADO','ERROR')
       """,id);
     jdbc.update("DELETE FROM per_eventos WHERE persona_id=?", id);
     jdbc.update("DELETE FROM per_documentos WHERE persona_id=?", id);
@@ -332,8 +338,19 @@ public class PersonasRepositorio {
   }
 
   public void condicion(UUID persona, String tipo, Instant desde) {
-    jdbc.update("INSERT INTO per_condiciones(id,persona_id,tipo,vigente_desde) VALUES(?,?,?,?)",
-      UUID.randomUUID(),persona,tipo,java.sql.Timestamp.from(desde));
+    condicion(persona,tipo,desde,false);
+  }
+
+  public void condicion(UUID persona,String tipo,Instant desde,boolean laboral) {
+    jdbc.update("INSERT INTO per_condiciones(id,persona_id,tipo,vigente_desde,origen_laboral) VALUES(?,?,?,?,?)",
+      UUID.randomUUID(),persona,tipo,java.sql.Timestamp.from(desde),laboral);
+  }
+
+  public boolean ultimaCondicionDocenteLaboral(UUID persona) {
+    return jdbc.queryForList("""
+      SELECT origen_laboral FROM per_condiciones WHERE persona_id=? AND tipo='DOCENTE'
+      ORDER BY vigente_desde DESC LIMIT 1
+      """,Boolean.class,persona).stream().findFirst().orElse(false);
   }
 
   public boolean condicionActiva(UUID persona, String tipo) {

@@ -120,6 +120,7 @@ class PersonasHttpTest {
 
   @Test void eliminaSoloRegistroIncorrectoSinUsoYLiberarDocumento() throws Exception {
     UUID persona=crearPersona("ESTUDIANTE",false,null,null);
+    org.mockito.Mockito.when(integracion.completarRetiroIdentidad(persona)).thenReturn(true);
     String ruta="/api/erp/v1/personas/"+persona;
     String numero=jdbc.queryForObject("SELECT numero FROM per_documentos WHERE persona_id=?",String.class,persona);
     mvc.perform(delete(ruta).with(authentication(actor("DIRECCION",null))))

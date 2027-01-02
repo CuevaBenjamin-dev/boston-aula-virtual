@@ -70,7 +70,7 @@ import org.springframework.web.server.ResponseStatusException;
     var filas=db.queryForList("""
       SELECT id,usuario,tipo,activo,resguardo_siagie,cambio_clave_obligatorio,
         (tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NOT NULL AND NOT activo AND bloqueo_administrativo) AS retiro_laboral,
-        (tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NULL) AS retirada
+        (retirada_erp OR (tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NULL)) AS retirada
       FROM cuentas
       WHERE strpos(usuario,?) > 0 OR ?='' ORDER BY usuario,id LIMIT 26 OFFSET ?
       """,filtro,filtro,25L*pagina);
@@ -99,7 +99,7 @@ import org.springframework.web.server.ResponseStatusException;
   }
   @PutMapping("/cuentas/{id}/estado") @Transactional public void estado(@PathVariable UUID id,@RequestBody Suspension d) {
     var filas=db.queryForList("""
-      SELECT usuario,resguardo_siagie,(tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NULL) AS retirada
+      SELECT usuario,resguardo_siagie,(retirada_erp OR (tipo='DOCENTE' AND origen_laboral AND referencia_erp IS NULL)) AS retirada
       FROM cuentas WHERE id=? FOR UPDATE
       """,id);
     if (filas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -128,7 +128,9 @@ import org.springframework.web.server.ResponseStatusException;
     return org.springframework.http.ResponseEntity.ok()
       .cacheControl(org.springframework.http.CacheControl.noStore()).body(temporales.restablecer(id,actor.getSubject()));
   }
-  @PostMapping("/cuentas/{id}/recuperacion") public Map<String,String> recuperacion(@PathVariable UUID id) {
+  @PostMapping("/cuentas/{id}/recuperacion") @Transactional public Map<String,String> recuperacion(@PathVariable UUID id) {
+    var cuentas=db.queryForList("SELECT id FROM cuentas WHERE id=? AND NOT retirada_erp FOR UPDATE",UUID.class,id);
+    if (cuentas.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Cuenta no disponible");
     byte[] bytes=new byte[32]; aleatorio.nextBytes(bytes); String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     db.update("INSERT INTO recuperaciones(id,cuenta_id,token_hash,vence_en) VALUES (?,?,?,now()+interval '30 minutes')",UUID.randomUUID(),id,Restablecimiento.hash(token));
     auditar(id,"RECUPERACION_CREADA"); return Map.of("token",token,"aviso","Mostrar una sola vez al titular; vence en 30 minutos");

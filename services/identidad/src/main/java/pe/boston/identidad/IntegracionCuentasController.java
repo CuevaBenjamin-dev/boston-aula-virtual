@@ -3,7 +3,6 @@ package pe.boston.identidad;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -168,6 +167,44 @@ public class IntegracionCuentasController {
         new ResponseStatusException(HttpStatus.CONFLICT,"Solo se puede retirar una cuenta laboral suspendida, sin uso y sin otras cuentas vinculadas"));
   }
 
+  @GetMapping("/{personaId}/retiro-erp")
+  public Map<String,Boolean> revisarRetiroErp(@PathVariable UUID personaId) {
+    return Map.of("admitido",!hayCuentaInstitucional(personaId));
+  }
+
+  @PutMapping("/{personaId}/retiro-erp") @Transactional
+  public Map<String,String> retirarErp(@PathVariable UUID personaId,@RequestBody RetiroErp datos) {
+    if (datos.actor()==null || datos.actor().isBlank())
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Responsable requerido");
+    jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text,413))",r -> {},personaId);
+    var vinculadas=jdbc.queryForList("SELECT id,usuario FROM cuentas WHERE referencia_erp=? ORDER BY id FOR UPDATE",personaId);
+    if (hayCuentaInstitucional(personaId))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"La ficha tiene una cuenta con privilegios institucionales");
+    jdbc.update("INSERT INTO ident_retiros_erp(persona_id) VALUES (?) ON CONFLICT DO NOTHING",personaId);
+    for (var cuenta:vinculadas) {
+      UUID id=(UUID)cuenta.get("id");
+      String usuario=(String)cuenta.get("usuario");
+      temporales.revocar(id,usuario);
+      temporales.revocar(id,id.toString());
+      jdbc.update("DELETE FROM oauth2_authorization_consent WHERE principal_name IN (?,?)",usuario,id.toString());
+      jdbc.update("""
+        UPDATE cuentas SET usuario='retirada.'||id,referencia_erp=NULL,activo=false,
+          bloqueo_administrativo=true,retirada_erp=true,sesion_version=sesion_version+1 WHERE id=?
+        """,id);
+      temporales.auditar(id,"CUENTA_RETIRADA_POR_ELIMINACION_ERP",datos.actor()+" / ERP "+personaId);
+    }
+    return Map.of("estado","CONFIRMADA");
+  }
+
+  public record RetiroErp(String actor) {}
+
+  private boolean hayCuentaInstitucional(UUID personaId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+      SELECT EXISTS (SELECT FROM cuentas WHERE referencia_erp=?
+        AND (tipo NOT IN ('DOCENTE','ESTUDIANTE') OR developer OR tesoreria))
+      """,Boolean.class,personaId));
+  }
+
   @GetMapping("/{personaId}/vinculos")
   public org.springframework.http.ResponseEntity<Map<String,Boolean>> vinculos(@PathVariable UUID personaId) {
     boolean vinculada=Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -229,42 +266,27 @@ public class IntegracionCuentasController {
         || !List.of("DOCENTE","ESTUDIANTE").contains(tipo))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Cuenta institucional inválida");
     if ("ESTUDIANTE".equals(tipo)) return estudianteOrdinario(personaId,entrada);
-    var existentes=jdbc.query("SELECT id,usuario,activo,clave_hash,cambio_clave_obligatorio,(resguardo_siagie OR origen_laboral) FROM cuentas WHERE referencia_erp=? AND tipo=? FOR UPDATE",
-      (rs,n)->new Actual(rs.getObject(1,UUID.class),rs.getString(2),rs.getBoolean(3),rs.getString(4),rs.getBoolean(5),rs.getBoolean(6)),personaId,tipo);
-    if (!existentes.isEmpty() && existentes.getFirst().resguardada())
-      return new Resultado(existentes.getFirst().id(),"REUTILIZADA");
-    if (existentes.isEmpty() && !entrada.activa()) return new Resultado(null,"SIN_CUENTA");
+    // La proyección académica solo puede aprovisionar. Una cuenta existente conserva su acceso.
+    UUID existente=cuentaExistente(personaId,tipo);
+    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    if (!entrada.activa()) return new Resultado(null,"SIN_CUENTA");
     String usuario=entrada.usuario()==null?"":entrada.usuario().trim().toLowerCase();
     if (!usuario.matches("[a-z0-9._-]{4,120}"))
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Identificación de acceso no disponible");
     if (jdbc.queryForObject("SELECT count(*) FROM cuentas WHERE usuario=? AND (referencia_erp IS DISTINCT FROM ? OR tipo<>?)",
       Long.class,usuario,personaId,tipo)>0)
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Identificador de acceso ya asignado a otra cuenta");
-    if (existentes.isEmpty()) {
-      UUID id=UUID.randomUUID();
-      try {
-        jdbc.update("INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio) VALUES(?,?,?,?,?,TRUE,TRUE)",
-          id,usuario,claves.encode(usuario),tipo,personaId);
-      } catch (DuplicateKeyException error) {
-        throw new ResponseStatusException(HttpStatus.CONFLICT,"Cuenta o identificador en conflicto",error);
-      }
-      jdbc.update("INSERT INTO auditoria_seguridad(id,cuenta_id,accion) VALUES(?,?,'CUENTA_INSTITUCIONAL_CREADA')",UUID.randomUUID(),id);
+    UUID id=UUID.randomUUID();
+    if (jdbc.update("""
+        INSERT INTO cuentas(id,usuario,clave_hash,tipo,referencia_erp,activo,cambio_clave_obligatorio)
+        VALUES(?,?,?,?,?,TRUE,TRUE) ON CONFLICT DO NOTHING
+        """,id,usuario,claves.encode(usuario),tipo,personaId)==1) {
+      temporales.auditar(id,"CUENTA_INSTITUCIONAL_CREADA","erp-integracion");
       return new Resultado(id,"CREADA");
     }
-    Actual actual=existentes.getFirst();
-    if (!actual.usuario().equals(usuario) || actual.activa()!=entrada.activa()) {
-      boolean claveInicial= !actual.usuario().equals(usuario) && actual.cambioClaveObligatorio()
-        && claves.matches(actual.usuario(),actual.claveHash());
-      if (claveInicial)
-        jdbc.update("UPDATE cuentas SET usuario=?,activo=?,clave_hash=?,sesion_version=sesion_version+1 WHERE id=?",
-          usuario,entrada.activa(),claves.encode(usuario),actual.id());
-      else
-        jdbc.update("UPDATE cuentas SET usuario=?,activo=?,sesion_version=sesion_version+1 WHERE id=?",usuario,entrada.activa(),actual.id());
-      jdbc.update("DELETE FROM oauth2_authorization WHERE principal_name=?",actual.usuario());
-      jdbc.update("INSERT INTO auditoria_seguridad(id,cuenta_id,accion) VALUES(?,?,?)",UUID.randomUUID(),actual.id(),
-        entrada.activa()?"CUENTA_INSTITUCIONAL_ACTUALIZADA":"CUENTA_INSTITUCIONAL_SUSPENDIDA");
-    }
-    return new Resultado(actual.id(),"REUTILIZADA");
+    existente=cuentaExistente(personaId,tipo);
+    if (existente!=null) return new Resultado(existente,"REUTILIZADA");
+    throw new ResponseStatusException(HttpStatus.CONFLICT,"Cuenta o identificador en conflicto");
   }
 
   private Resultado estudianteOrdinario(UUID persona,Cuenta entrada) {
@@ -315,5 +337,4 @@ public class IntegracionCuentasController {
     temporales.auditar(id,"CUENTA_INSTITUCIONAL_CREADA","erp-integracion");
     return new Resultado(id,"CREADA",usuario,temporal);
   }
-  private record Actual(UUID id,String usuario,boolean activa,String claveHash,boolean cambioClaveObligatorio,boolean resguardada) {}
 }

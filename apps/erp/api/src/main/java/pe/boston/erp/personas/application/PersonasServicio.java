@@ -19,26 +19,31 @@ public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.p
   private final PersonasRepositorio repositorio;
   private final AutorizacionPersonas permisos;
   private final IntegracionInstitucional integracion;
-  public PersonasServicio(PersonasRepositorio repositorio, AutorizacionPersonas permisos,IntegracionInstitucional integracion) {
+  private final org.springframework.transaction.support.TransactionTemplate transaccion;
+  public PersonasServicio(PersonasRepositorio repositorio, AutorizacionPersonas permisos,IntegracionInstitucional integracion,
+      org.springframework.transaction.PlatformTransactionManager transacciones) {
     this.repositorio=repositorio; this.permisos=permisos; this.integracion=integracion;
+    this.transaccion=new org.springframework.transaction.support.TransactionTemplate(transacciones);
   }
 
   private static void existe(boolean valor, String mensaje) {
     if (!valor) throw new NoEncontrado(mensaje);
   }
 
-  @Transactional
-  public void eliminarRegistroIncorrecto(UUID id,String confirmacion, Authentication autenticacion) {
+  public boolean eliminarRegistroIncorrecto(UUID id,String confirmacion, Authentication autenticacion) {
     var actor = permisos.actor(autenticacion);
     permisos.eliminarRegistroIncorrecto(actor);
     if (!"ELIMINAR".equals(confirmacion)) throw new IllegalArgumentException("Escribe ELIMINAR para confirmar.");
-    existe(repositorio.existe(id), "Persona no encontrada");
-    repositorio.bloquear(id);
-    var dependencias=repositorio.dependenciasDeEliminacion(id);
-    if (!dependencias.isEmpty()) throw new Conflicto("Resuelve las dependencias antes de eliminar: "+String.join(", ",dependencias)+".");
-    if (integracion.tieneCuentasVinculadas(id))
-      throw new Conflicto("La ficha tiene una cuenta vinculada en Identidad. Un administrador debe resolverla antes de eliminar.");
-    repositorio.eliminarRegistroIncorrecto(id, actor.sub());
+    transaccion.executeWithoutResult(estado -> {
+      if (repositorio.eliminacionRegistrada(id)) return;
+      existe(repositorio.existe(id), "Persona no encontrada");
+      repositorio.bloquear(id);
+      var dependencias=repositorio.dependenciasDeEliminacion(id,true);
+      if (!dependencias.isEmpty()) throw new Conflicto("Resuelve las dependencias antes de eliminar: "+String.join(", ",dependencias)+".");
+      integracion.validarRetiroIdentidad(id);
+      repositorio.eliminarRegistroIncorrecto(id, actor.sub());
+    });
+    return integracion.completarRetiroIdentidad(id);
   }
 
   @Override @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
@@ -175,9 +180,11 @@ public class PersonasServicio implements PersonasParaMatriculas, pe.boston.erp.p
     existe(repositorio.existe(id),"Persona no encontrada"); repositorio.bloquear(id);
     if (repositorio.condicionActiva(id,p.tipo())) throw new Conflicto("La condición ya está activa");
     var ficha=repositorio.ficha(id);
-    ReglasPersonas.contactos(p.tipo(),ficha.telefono(),ficha.correo());
-    repositorio.condicion(id,p.tipo(),repositorio.momento());
-    if ("DOCENTE".equals(p.tipo())) repositorio.solicitarProvisionDocente(id);
+    boolean docente="DOCENTE".equals(p.tipo());
+    boolean laboral=docente && repositorio.ultimaCondicionDocenteLaboral(id);
+    if (!laboral) ReglasPersonas.contactos(p.tipo(),ficha.telefono(),ficha.correo());
+    repositorio.condicion(id,p.tipo(),repositorio.momento(),laboral);
+    if (docente && !laboral) repositorio.solicitarProvisionDocente(id);
     repositorio.evento(id,id,"CONDICION_ACTIVADA",actor.sub());
   }
 

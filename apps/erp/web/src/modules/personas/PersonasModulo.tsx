@@ -375,7 +375,12 @@ function FichaContenido({ id, sesion, capacidades }: { id: string | undefined; s
     if (!persona || !capacidades.eliminarRegistroIncorrecto || valor('confirmacion') !== 'ELIMINAR' || bloqueo.current) return
     bloqueo.current = true; setOcupado(true); setErrorEdicion('')
     try {
-      await api<void>('/' + persona.id, sesion, { method: 'DELETE', headers: { 'X-Confirmacion': valor('confirmacion') } })
+      const resultado = await api<{ retiroPendiente: boolean } | undefined>('/' + persona.id, sesion,
+        { method: 'DELETE', headers: { 'X-Confirmacion': valor('confirmacion') } })
+      if (resultado?.retiroPendiente) {
+        setErrorEdicion('Ficha eliminada. El retiro de Aula está pendiente y se reintentará automáticamente. Puedes confirmar de nuevo para reintentar ahora.')
+        return
+      }
       navegar('/personas', { replace: true })
     }
     catch (e) { setErrorEdicion(String(e instanceof Error ? e.message : e)) }
@@ -444,7 +449,7 @@ function FichaContenido({ id, sesion, capacidades }: { id: string | undefined; s
       {accion === 'apoderamiento' && <><div className="per-nuevo-ancho"><Campo titulo="Parentesco"><select value={valor('sinParentesco')} onChange={e => cambiar('sinParentesco',e.target.value)}><option value="">Con parentesco registrado</option><option value="true">Sin parentesco, autorización institucional</option></select></Campo></div>{valor('sinParentesco') === 'true' && <><Campo titulo="Autorizador"><input required value={valor('autorizador')} onChange={e => cambiar('autorizador',e.target.value)} /></Campo><Campo titulo="Medio"><input required value={valor('medio')} onChange={e => cambiar('medio',e.target.value)} /></Campo><Campo titulo="Tipo de sustento"><input value={valor('sustentoTipo')} onChange={e => cambiar('sustentoTipo',e.target.value)} placeholder="VERBAL" /></Campo><Campo titulo="Referencia"><input required value={valor('referencia')} onChange={e => cambiar('referencia',e.target.value)} /></Campo></>}</>}
       {accion.startsWith('desactivar') && <p className="per-texto per-nuevo-ancho">Confirma la finalización de este registro: {valor('objetivo')}. Se conserva su historial.</p>}
       {(accion.startsWith('desactivar-condicion:') || accion.startsWith('desactivar-apoderamiento:')) && <Campo titulo="Motivo"><input required value={valor('motivo')} onChange={e => cambiar('motivo',e.target.value)} /></Campo>}
-      {accion === 'eliminar' && <><p className="per-texto per-nuevo-ancho">Esta acción libera el documento y es definitiva. Cierra los vínculos vigentes y resuelve los certificados o cuentas asociados antes de eliminar. Los vínculos cerrados quedarán en la auditoría.</p><div className="per-nuevo-ancho"><Campo titulo="Escribe ELIMINAR para confirmar"><input autoComplete="off" value={valor('confirmacion')} onChange={e => cambiar('confirmacion',e.target.value)} /></Campo></div></>}
+      {accion === 'eliminar' && <><p className="per-texto per-nuevo-ancho">Esta acción libera el documento y es definitiva. Resuelve los vínculos vigentes y certificados asociados. Al confirmar, se retirará el acceso vinculado al Aula Virtual y se conservará la auditoría.</p><div className="per-nuevo-ancho"><Campo titulo="Escribe ELIMINAR para confirmar"><input autoComplete="off" value={valor('confirmacion')} onChange={e => cambiar('confirmacion',e.target.value)} /></Campo></div></>}
     </fieldset>
     <Aviso mensaje={errorEdicion} />
     <div className="per-nuevo-acciones"><button className="per-secundario" type="button" disabled={ocupado} onClick={cancelar}>Cancelar</button><button className={accion === 'eliminar' ? 'per-peligro' : 'boton-principal'} disabled={ocupado || (accion === 'eliminar' && valor('confirmacion') !== 'ELIMINAR')}>{ocupado ? 'Guardando…' : accion === 'eliminar' ? 'Eliminar definitivamente' : accion.startsWith('desactivar') ? 'Confirmar desactivación' : 'Guardar cambios'}</button></div>

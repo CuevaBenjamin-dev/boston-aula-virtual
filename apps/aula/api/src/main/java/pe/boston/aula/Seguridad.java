@@ -69,10 +69,12 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
       .requestMatchers(HttpMethod.POST, "/api/aula/perfil/foto", "/api/aula/cuentas/mi-clave").authenticated()
       .requestMatchers("/api/**").access((auth, contexto) -> {
         var actual=auth.get();
-        boolean documental=actual.getPrincipal() instanceof OidcUser usuario
-          && java.util.Set.of("ESTUDIANTE","DOCENTE","RECURSOS_HUMANOS").contains(usuario.getClaimAsString("tipo"));
+        boolean restringido=actual.getPrincipal() instanceof OidcUser usuario
+          && ("RECURSOS_HUMANOS".equals(usuario.getClaimAsString("tipo")) ||
+            (java.util.Set.of("ESTUDIANTE","DOCENTE").contains(usuario.getClaimAsString("tipo"))
+              && contexto.getRequest().getAttribute(AccesoAula.ATRIBUTO)==null));
         return new AuthorizationDecision(actual.isAuthenticated()
-          && !(actual instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) && !documental);
+          && !(actual instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) && !restringido);
       })
       .anyRequest().denyAll())
       .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), request -> request.getRequestURI().startsWith("/api/")))

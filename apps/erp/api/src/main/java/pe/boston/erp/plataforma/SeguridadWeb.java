@@ -77,13 +77,13 @@ public class SeguridadWeb {
   }
 
   @Bean @Order(1)
-  SecurityFilterChain seguridadDocumentosPropios(HttpSecurity http) throws Exception {
+  SecurityFilterChain seguridadDocumentosPropios(HttpSecurity http,PermisosAula permisos) throws Exception {
     http.securityMatcher("/api/erp/v1/integracion/documentos-propios/**")
       .authorizeHttpRequests(reglas -> reglas
         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/erp/v1/integracion/documentos-propios/laborales/**")
-        .access((auth, contexto) -> new AuthorizationDecision(documentosPropios(auth.get(),"DOCENTE")))
+        .access((auth, contexto) -> new AuthorizationDecision(documentosPropios(auth.get(),"DOCENTE",permisos)))
         .requestMatchers(org.springframework.http.HttpMethod.GET, "/**")
-        .access((auth, contexto) -> new AuthorizationDecision(documentosPropios(auth.get(),"ESTUDIANTE")))
+        .access((auth, contexto) -> new AuthorizationDecision(documentosPropios(auth.get(),"ESTUDIANTE",permisos)))
         .anyRequest().denyAll())
       .oauth2ResourceServer(o -> o.jwt(org.springframework.security.config.Customizer.withDefaults()))
       .sessionManagement(s -> s.sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
@@ -91,11 +91,13 @@ public class SeguridadWeb {
     return http.build();
   }
 
-  private static boolean documentosPropios(org.springframework.security.core.Authentication auth,String tipo) {
+  private static boolean documentosPropios(org.springframework.security.core.Authentication auth,String tipo,PermisosAula permisos) {
     return auth instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token
         && tipo.equals(token.getToken().getClaimAsString("tipo"))
         && Boolean.TRUE.equals(token.getToken().getClaim("documentos_propios"))
-        && ID_SESION.matcher(java.util.Objects.toString(token.getToken().getClaim("referencia_erp"),"")).matches();
+        && ID_SESION.matcher(java.util.Objects.toString(token.getToken().getClaim("referencia_erp"),"")).matches()
+        && permisos.acceso(java.util.UUID.fromString(token.getToken().getClaimAsString("referencia_erp")),tipo)
+          .modulos().contains("documentos");
   }
 
   @Bean @Order(1)
@@ -108,6 +110,21 @@ public class SeguridadWeb {
           && t.getAuthorities().stream().anyMatch(x->"SCOPE_erp.asistencia".equals(x.getAuthority()));
         return new AuthorizationDecision(valido);
       }))
+      .oauth2ResourceServer(o -> o.jwt(org.springframework.security.config.Customizer.withDefaults()))
+      .sessionManagement(s -> s.sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
+      .csrf(c -> c.disable());
+    return http.build();
+  }
+
+  @Bean @Order(1)
+  SecurityFilterChain permisosAulaInternos(HttpSecurity http) throws Exception {
+    http.securityMatcher("/api/erp/v1/integracion/permisos-aula/**")
+      .authorizeHttpRequests(r -> r.requestMatchers(org.springframework.http.HttpMethod.GET,"/**")
+        .access((auth,ctx) -> new AuthorizationDecision(auth.get() instanceof
+            org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token
+            && "aula-servicio".equals(token.getToken().getSubject())
+            && token.getAuthorities().stream().anyMatch(a -> "SCOPE_erp.read".equals(a.getAuthority()))))
+        .anyRequest().denyAll())
       .oauth2ResourceServer(o -> o.jwt(org.springframework.security.config.Customizer.withDefaults()))
       .sessionManagement(s -> s.sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
       .csrf(c -> c.disable());
