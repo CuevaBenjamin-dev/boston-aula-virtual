@@ -80,3 +80,17 @@ El 01/01/2027 a las 21:17 UTC el procedimiento habitual validó la revisión `1b
 | ERP Web | `sha256:ce105b4bb38fb2fb28c1ca26c0c8156a303b3b76dcbe084b358a73a44457d87d` |
 
 El desplegador confirmó los tres contenedores saludables. Se cotejaron en GHCR los digests y, en ambos JAR, la configuración propia y los archivos de Flyway. El ERP público sirvió `/assets/index-PE8bHIJx.js` idéntico a la imagen publicada. Documentos, el inicio de sesión y el registro familiar respondieron por HTTPS. Personas, certificados laborales y administración de cuentas devolvieron HTTP 401 sin sesión. El cotejo funcional autenticado en producción requiere una sesión de Dirección o Coordinación. Las comprobaciones efectuadas no emitieron certificados ni eliminaron fichas o cuentas.
+
+### Despliegue del retiro coordinado y permisos del Aula
+
+Revisión `7b36f261a7e18db1e5f29aa641a3934a7bc25342` validada el 02/01/2027 a las 02:07 UTC. El procedimiento oficial detectó como únicas migraciones nuevas ERP `V31__permisos_aula_y_retiro_coordinado.sql` e Identidad `V13__retiro_coordinado_erp.sql`. Verificó el respaldo preventivo `/opt/sistema-bbs/privado/respaldos/20270102T020519Z`, conservó la configuración y los volúmenes de producción y confirmó los cinco contenedores saludables.
+
+| Componente | Digest del manifiesto aplicado |
+|---|---|
+| identidad | `sha256:cf07d74266b427cdc2d99723d3c450f66c993a69cae841e52e78706a8fe5a9e1` |
+| api-erp | `sha256:3f506f5f8fed7409a0c864821dabda77957bcd284bee71b852aa2461331b2791` |
+| erp-web | `sha256:f41f69f98a8e5ff88af7bd66a6cc14b4055dfeb74fa89282566524d22808dbda` |
+| api-aula | `sha256:745f152efd1af09358b96109c23fc0c9c604b63ba7003a38012ae55785945e24` |
+| frontend | `sha256:7070c87f5c9c5ac39b0463f6e248652366dede4d1caf5d26f2ae272a334fbb2a` |
+
+El corte reutilizó las validaciones aprobadas del piloto. Se cotejaron la configuración y las migraciones de los JAR con el commit. Las comprobaciones de producción se limitaron al procedimiento de salud y migraciones. Se enviaron únicamente las imágenes y su manifiesto.

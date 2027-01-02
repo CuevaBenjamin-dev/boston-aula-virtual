@@ -4,6 +4,16 @@
 
 Para SIAGIE 2026, la reserva interna de una cuenta estudiantil admite `codigoSiagie=true` y un usuario numérico textual de hasta 24 caracteres. V11 permite usar ese identificador en la solicitud familiar, con contraste institucional del ERP, resguardo y controles de activación existentes.
 
+## Retiro coordinado con Personas
+
+Identidad V13 archiva las cuentas académicas al confirmar el retiro desde ERP. `GET /api/identidad/integracion/v1/cuentas/{persona}/retiro-erp` valida la ausencia de cuentas con privilegios institucionales. El PUT sobre la misma ruta revoca accesos, libera la referencia y deja la constancia en `ident_retiros_erp` y en la auditoría. Una repetición para el mismo UUID no crea otro retiro. La protección de base evita que las proyecciones tardías vuelvan a aprovisionar ese UUID.
+
+Una proyección docente ordinaria reutiliza una cuenta existente conservando su usuario, contraseña y sesión. El cese se expresa en el permiso efectivo del Aula, sin suspender la cuenta. La migración recupera el acceso de las cuentas docentes previamente suspendidas solo por una proyección, cuando no existe bloqueo administrativo ni resguardo.
+
+En el piloto, una proyección de cese y otra de reactivación sobre una cuenta docente preexistente conservaron su identificador, contraseña y versión de sesión. El escenario integrado confirmó también que se retira una cuenta con un inicio de sesión registrado y se conserva su auditoría.
+
+Producción quedó en Identidad V13 con `7b36f26` el 02/01/2027 a las 02:07 UTC. El procedimiento verificó el respaldo preventivo y la salud del servicio.
+
 ## Registro familiar 2026 y acceso estudiantil
 
 Antes, `RegistroFamiliar.activar` aplicaba la contraseña de la solicitud a la cuenta en resguardo con cambio obligatorio. Para una cuenta que ya había dejado de requerir cambio obligatorio, conservaba su contraseña y el resultado era `PERSONALIZADA`. Al resolver la solicitud, se descartaba el hash de la contraseña elegida por la familia. Los indicadores actuales de una cuenta permiten comprobar su habilitación. La contraseña que se descartó tras una resolución anterior ya no se puede cotejar ni reaplicar. Una nueva solicitud explícitamente aprobada permite actualizarla.
