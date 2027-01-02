@@ -19,6 +19,7 @@ type Contexto = { personaId: string | null; estudianteValido: boolean; menor: bo
 type Filtros = { anio: string; buscar: string; estado: string; nivel: string; grado: string; seccion: string; pagina: number }
 const estados = [['','Expedientes'],['VIGENTE','Vigentes'],['BORRADOR','Borradores'],['RETIRADA','Retiradas'],['FINALIZADA','Finalizadas']]
 const ANIOS_VACIOS:number[]=[]
+const NIVELES_FILTRO=['PRIMARIA','SECUNDARIA']
 const inicial: Filtros = { anio: '', buscar: '', estado: '', nivel: '', grado: '', seccion: '', pagina: 0 }
 const nuevo = (): DatosPersona => ({ tipoDocumento: 'DNI', paisEmisor: 'PE' })
 const nombre = (p?: {nombres?: string|null; apellidos?: string|null} | null) => [p?.nombres,p?.apellidos].filter(Boolean).join(' ') || 'Por identificar'
@@ -40,14 +41,14 @@ function Campo({titulo,children}:{titulo:string;children:ReactNode}) {return <la
 function Aviso({children,error=false}:{children:ReactNode;error?:boolean}) {return <p className={error?'mat-error':'mat-aviso'} role={error?'alert':'status'}>{children}</p>}
 function Dialogo({titulo,children,cerrar}:{titulo:string;children:ReactNode;cerrar:()=>void}) {const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{const d=ref.current;d?.showModal();return()=>d?.close()},[]);return <dialog ref={ref} className="mat-dialogo" onCancel={e=>{e.preventDefault();cerrar()}} aria-label={titulo}><h3>{titulo}</h3>{children}</dialog>}
 function SelectorUbicacion({secciones,nivel,grado,seccion,cambiar,filtrar=false}:{secciones:Seccion[];nivel:string;grado:string;seccion:string;cambiar:(n:string,g:string,s:string)=>void;filtrar?:boolean}) {
-  const ns=[...new Set(secciones.map(s=>s.nivel))].sort(), gs=[...new Set(secciones.filter(s=>s.nivel===nivel).map(s=>s.grado))].sort((a,b)=>a-b)
+  const ns=filtrar?NIVELES_FILTRO:[...new Set(secciones.map(s=>s.nivel))].sort(), gs=[...new Set(secciones.filter(s=>s.nivel===nivel).map(s=>s.grado))].sort((a,b)=>a-b)
   return <><Campo titulo="Nivel"><select value={nivel} onChange={e=>cambiar(e.target.value,'','')}><option value="">{filtrar?'Todos':'Seleccionar'}</option>{ns.map(n=><option key={n} value={n}>{nivelTexto(n)}</option>)}</select></Campo><Campo titulo="Grado"><select value={grado} disabled={!nivel} onChange={e=>cambiar(nivel,e.target.value,'')}><option value="">{filtrar?'Todos':'Seleccionar'}</option>{gs.map(g=><option key={g} value={g}>{g}.º</option>)}</select></Campo><Campo titulo="Sección"><select value={seccion} disabled={!grado} onChange={e=>cambiar(nivel,grado,e.target.value)}><option value="">{filtrar?'Todas':'Seleccionar'}</option>{secciones.filter(s=>s.nivel===nivel&&String(s.grado)===grado).sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(s=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></Campo></>
 }
 function Listado({sesion,f,setF,anios,ultimo,marcar}:{sesion:Sesion;f:Filtros;setF:(f:Filtros)=>void;anios:number[];ultimo:string;marcar:(id:string)=>void}) {
   const [rev,setRev]=useState(0),[cierre,setCierre]=useState(false),[anioCierre,setAnioCierre]=useState(''),[ocupado,setOcupado]=useState(false),[error,setError]=useState(''),[aviso,setAviso]=useState('')
   const lista=useGet<PaginaMat>(consulta('/matriculas',{pagina:f.pagina,tamano:15,anio:f.anio,estado:f.estado,buscar:f.buscar.trim(),nivel:f.nivel,grado:f.grado,seccionId:f.seccion}),sesion,rev,250)
   const resumen=useGet<Record<string,number>>(consulta('/matriculas/resumen',{anio:f.anio}),sesion,rev)
-  const secciones=useGet<Seccion[]>(f.anio?`/oferta/secciones?anio=${f.anio}`:null,sesion)
+  const secciones=useGet<Seccion[]>(f.anio?`/matriculas/secciones?anio=${f.anio}`:null,sesion)
   const alcance=useGet<{vigentes:number}>(cierre&&anioCierre?`/matriculas/finalizar-anio/${anioCierre}/resumen`:null,sesion,rev)
   const pendientesAsistencia=useGet<Array<{fecha:string;seccion:string;sinMarca:number;causa:string;accion:string}>>(
     cierre&&anioCierre?`/asistencia/pendientes/${anioCierre}`:null,sesion,rev)
@@ -171,4 +172,4 @@ function Expediente({sesion,anios,anioTrabajo,marcar,trabajo}:{sesion:Sesion;ani
   </section>
 }
 function RutaExpediente(props:Parameters<typeof Expediente>[0]) {const {id}=useParams();return <Expediente key={id??'nuevo'} {...props}/>}
-export function MatriculasModulo({sesion}:{sesion:Sesion}) {const [f,setF]=useState<Filtros>(inicial),[ultimo,marcar]=useState(''),[elegido,setElegido]=useState(false);const a=useGet<number[]>('/oferta/anios',sesion);const anios=a.datos??ANIOS_VACIOS;useEffect(()=>{if(!elegido&&anios.length){setF(x=>({...x,anio:String(Math.max(...anios))}));setElegido(true)}},[anios,elegido]);const props={sesion,anios,anioTrabajo:f.anio,marcar,trabajo:(anio:string)=>{setElegido(true);setF(x=>x.anio===anio?x:{...x,anio,nivel:'',grado:'',seccion:'',pagina:0})}};return <>{a.error&&<Aviso error>{a.error}</Aviso>}<Routes><Route index element={<Listado sesion={sesion} f={f} setF={x=>{setElegido(true);setF(x)}} anios={anios} ultimo={ultimo} marcar={marcar}/>}/><Route path="nueva" element={<RutaExpediente {...props}/>}/><Route path=":id" element={<RutaExpediente {...props}/>}/></Routes></>}
+export function MatriculasModulo({sesion}:{sesion:Sesion}) {const [f,setF]=useState<Filtros>(inicial),[ultimo,marcar]=useState(''),[elegido,setElegido]=useState(false);const a=useGet<number[]>('/matriculas/anios',sesion);const anios=a.datos??ANIOS_VACIOS;useEffect(()=>{if(!elegido&&anios.length){setF(x=>({...x,anio:String(Math.max(...anios))}));setElegido(true)}},[anios,elegido]);const props={sesion,anios,anioTrabajo:f.anio,marcar,trabajo:(anio:string)=>{setElegido(true);setF(x=>x.anio===anio?x:{...x,anio,nivel:'',grado:'',seccion:'',pagina:0})}};return <>{a.error&&<Aviso error>{a.error}</Aviso>}<Routes><Route index element={<Listado sesion={sesion} f={f} setF={x=>{setElegido(true);setF(x)}} anios={anios} ultimo={ultimo} marcar={marcar}/>}/><Route path="nueva" element={<RutaExpediente {...props}/>}/><Route path=":id" element={<RutaExpediente {...props}/>}/></Routes></>}

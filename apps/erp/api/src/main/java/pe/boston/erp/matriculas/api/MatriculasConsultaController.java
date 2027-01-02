@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import pe.boston.erp.personas.PersonasParaMatriculas;
+import pe.boston.erp.oferta.OfertaConsulta;
 import pe.boston.erp.plataforma.AccesoErp;
 
 /** Consultas de apoyo a la atención de matrículas. No crean ni modifican registros. */
@@ -21,8 +22,17 @@ public class MatriculasConsultaController {
       List<Expediente> expedientes, List<UUID> apoderados) {}
   private final JdbcTemplate jdbc;
   private final PersonasParaMatriculas personas;
-  public MatriculasConsultaController(JdbcTemplate jdbc, PersonasParaMatriculas personas) {
-    this.jdbc=jdbc; this.personas=personas;
+  private final OfertaConsulta oferta;
+  public MatriculasConsultaController(JdbcTemplate jdbc, PersonasParaMatriculas personas,OfertaConsulta oferta) {
+    this.jdbc=jdbc; this.personas=personas; this.oferta=oferta;
+  }
+  @GetMapping("/anios") public List<Integer> anios(Authentication auth) {
+    AccesoErp.actor(auth);
+    return oferta.anios();
+  }
+  @GetMapping("/secciones") public List<OfertaConsulta.Seccion> secciones(@RequestParam int anio,Authentication auth) {
+    AccesoErp.actor(auth); validarAnio(anio);
+    return oferta.secciones(anio);
   }
   @GetMapping("/resumen") public Map<String,Long> resumen(@RequestParam(required=false) Integer anio, Authentication auth) {
     AccesoErp.actor(auth); validarAnio(anio);

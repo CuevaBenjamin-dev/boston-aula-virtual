@@ -18,11 +18,12 @@ public class OfertaController {
   public record AsignaturaEntrada(int anio, String nivel, int grado, String codigo, String nombre) {}
   public record Asignatura(UUID id, int anio, String nivel, int grado, String codigo, String nombre) {}
   private final JdbcTemplate jdbc;
-  public OfertaController(JdbcTemplate jdbc) { this.jdbc=jdbc; }
+  private final OfertaConsulta oferta;
+  public OfertaController(JdbcTemplate jdbc,OfertaConsulta oferta) { this.jdbc=jdbc; this.oferta=oferta; }
 
   @GetMapping("/anios") public List<Integer> anios(Authentication auth) {
     AccesoErp.actor(auth);
-    return jdbc.query("SELECT anio FROM ofe_anios ORDER BY anio DESC",(r,n)->r.getInt(1));
+    return oferta.anios();
   }
   @PostMapping("/anios") @Transactional public Anio crearAnio(@RequestBody Anio entrada,Authentication auth) {
     String actor=AccesoErp.actor(auth);
@@ -70,6 +71,9 @@ public class OfertaController {
 class OfertaConsultaImpl implements OfertaConsulta {
   private final JdbcTemplate jdbc;
   OfertaConsultaImpl(JdbcTemplate jdbc) { this.jdbc=jdbc; }
+  @Override public List<Integer> anios() {
+    return jdbc.query("SELECT anio FROM ofe_anios ORDER BY anio DESC",(r,n)->r.getInt(1));
+  }
   @Override public Seccion seccion(UUID id) {
     if (id==null) return null;
     var filas=jdbc.query("SELECT id,anio,nivel,grado,nombre FROM ofe_secciones WHERE id=? AND NOT solo_historica",
