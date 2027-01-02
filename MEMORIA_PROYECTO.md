@@ -12,6 +12,8 @@ En Personas, el bloqueo de eliminación por cuenta vinculada se basa en `cuentas
 
 El retiro coordinado y los permisos de Aula de la revisión `7b36f26` quedaron activos en producción el 02/01/2027 a las 02:07 UTC. Se aplicaron ERP V31 e Identidad V13 tras verificar `privado/respaldos/20270102T020519Z`. Se actualizaron ERP API y Web, Aula API y Web e Identidad. [Retiro coordinado](docs/erp/modulos/personas/ESTADO.md#retiro-coordinado-desde-personas) · [Permisos del Aula](docs/aula/README.md#permisos-del-aula-por-perfil) · [Evidencia del corte](docs/operacion/PRODUCCION.md#despliegue-del-retiro-coordinado-y-permisos-del-aula).
 
+El filtro Nivel de Matrículas usa consultas auxiliares con su propio permiso y ofrece Todos, Primaria y Secundaria. La corrección elimina la dependencia HTTP que provocaba 403 al habilitar Matrículas sin Oferta académica. La revisión `be2ac43` quedó activa en ERP API y ERP Web el 02/01/2027 a las 03:49 UTC, sin migraciones. [Causa, solución y despliegue](docs/erp/modulos/matriculas/ESTADO.md#filtro-nivel-y-permisos-del-listado).
+
 ## Plan Lector 2027
 
 El Aula Virtual incorpora una vista privada para estudiantes debajo de Mis documentos. El ERP asigna un único PDF desde la matrícula de 2026. Los grados quinto y sexto de Primaria comparten un archivo y quinto de Secundaria queda sin asignación. El propietario aprobó la revisión manual funcional y visual en el piloto. La revisión `467d2b3` quedó activa en producción el 31/12/2026 tras sustituir una imagen de Aula API que contenía la configuración OAuth del ERP. Se verificó el inicio de sesión institucional y los nueve originales permanecen en SeaweedFS privado. [Validaciones, digests e incidencia](docs/aula/README.md#despliegue-de-plan-lector-2027).
